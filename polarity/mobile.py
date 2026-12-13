@@ -22,7 +22,7 @@ with sync_playwright() as p:
     click('Save & exit')
     page.locator('.answer').first.click()
     for i in range(1, 21):
-        page.wait_for_selector(f'progress[value="{i}"]')
+        page.wait_for_selector(f'progress[value="{i}"]', state='attached')
         assert page.evaluate('document.body.scrollWidth <= innerWidth')
         page.locator('.answer').first.click()
     click('Finalize')

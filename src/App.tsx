@@ -47,24 +47,24 @@ const NAV_ITEMS: Array<{
     id: 'home',
     label: 'Home',
     shortLabel: 'Home',
-    title: 'Welcome back, Chase',
-    subtitle: 'Your balance stays hidden. Only your XP Trust Score is public.',
+    title: 'Overview',
+    subtitle: 'Halo Reserve  /  Financial simulation',
     icon: LayoutDashboard,
   },
   {
     id: 'vault',
     label: 'Card & Send',
     shortLabel: 'Send',
-    title: 'Private Vault & Global Send',
-    subtitle: 'Unlock your hidden balance, send money worldwide in 1 second, or prove funds privately',
+    title: 'Private vault',
+    subtitle: 'Card, transfers and proof of funds',
     icon: Lock,
   },
   {
     id: 'gig',
-    label: 'Cash Out $0',
-    shortLabel: 'Cash Out',
-    title: 'Instant $0 Gig Cashout',
-    subtitle: 'Get 100% of your DoorDash, Uber Eats, Flex, and eBay earnings in 8 seconds for free',
+    label: 'Cash out',
+    shortLabel: 'Payout',
+    title: 'Gig earnings',
+    subtitle: 'Connected platforms and simulated payouts',
     icon: Zap,
   },
   {
@@ -72,14 +72,14 @@ const NAV_ITEMS: Array<{
     label: 'Borrow & Earn',
     shortLabel: 'Loans',
     title: 'Borrow, Lend & Backed Assets',
-    subtitle: '0% friend loans, 10.4% yield pools, private asset credit lines, and scam-proof escrow',
+    subtitle: 'Lending, asset credit lines and escrow',
     icon: Landmark,
   },
   {
     id: 'graph',
     label: 'Vouches',
-    shortLabel: 'Vouches',
-    title: 'Friend Vouches (+1) & Disputes (-1)',
+    shortLabel: 'Peers',
+    title: 'Vouches and disputes',
     subtitle: 'Grow your score with real people and stay protected against fake reviews',
     icon: Users,
   },
@@ -356,7 +356,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#05070B] text-[#F8FAFC] flex flex-col lg:flex-row">
       {/* Desktop Left Sidebar (248px) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-[248px] lg:shrink-0 border-r border-[#1B202C] bg-[#0B0E14] sticky top-0 h-screen">
+      <aside className="hr-rail hidden lg:flex lg:flex-col lg:w-[248px] lg:shrink-0 border-r border-[#1B202C] bg-[#0B0E14] sticky top-0 h-screen">
         {/* Brand Identity Zone */}
         <div className="px-5 py-5 border-b border-[#1B202C] flex items-center gap-3">
           {!logoError ? (
@@ -413,7 +413,7 @@ export default function App() {
         {/* Quiet Sidebar Footer */}
         <div className="p-4 border-t border-[#1B202C] space-y-2.5">
           <div className="text-[11px] text-[#8B95A7]">
-            Quantum Shield · Balance Hidden
+            Halo Reserve   /   Demo
           </div>
           <button
             type="button"
@@ -429,7 +429,7 @@ export default function App() {
       {/* Main Content Shell */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar Contract: Clean Single Row */}
-        <header className="sticky top-0 z-30 h-16 px-4 sm:px-6 lg:px-8 border-b border-[#1B202C] bg-[#05070B]/90 backdrop-blur-xl flex items-center justify-between gap-4">
+        <header className="hr-bar sticky top-0 z-30 h-16 px-4 sm:px-6 lg:px-8 border-b border-[#1B202C] bg-[#05070B]/90 backdrop-blur-xl flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             {/* Compact Mobile Logo */}
             <div className="lg:hidden flex items-center shrink-0">
@@ -469,11 +469,7 @@ export default function App() {
 
         {/* Active Workspace Viewport */}
         <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 pb-24 lg:pb-12">
-          {['localhost', '127.0.0.1'].includes(window.location.hostname) && (
-            <a className="mb-5 flex items-center justify-between rounded-xl border border-cyan-300/25 bg-cyan-300/5 p-4 text-sm text-cyan-100" href="http://127.0.0.1:4782/" target="_blank" rel="noopener noreferrer">
-              <strong>Polarity · POLARIS</strong><span>Local learning simulation ↗</span>
-            </a>
-          )}
+
           {activeTab === 'home' && (
             <HomeDashboardView
               state={state}
