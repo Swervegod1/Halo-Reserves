@@ -1,9 +1,6 @@
 import { signRating } from '../engine/ratings';
 import React from 'react';
 import {
-  Share2,
-  Copy,
-  Check,
   ShieldAlert,
   ShieldCheck,
   Gavel,
@@ -13,6 +10,7 @@ import {
 import type { HaloAppState, PeerEvent, XpBreakdown } from '../types/halo';
 import {
   ARBITRATION_STAKE_XP,
+  computePeerModifier,
   computeEffectiveEndorsementDelta,
   computeEffectiveStrikeDelta,
   computeJaccardDampening,
@@ -40,15 +38,15 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
   onResolveArbitration,
 }) => {
   const [activeTab, setActiveTab] = React.useState<'vouch' | 'disputes'>('vouch');
-  const [copiedLink, setCopiedLink] = React.useState(false);
+  const [result, setResult] = React.useState('');
 
   // Incoming +1 Vouch form (demonstrates Jaccard dampening live)
-  const [vouchHandle, setVouchHandle] = React.useState('@sara_architect');
-  const [vouchXp, setVouchXp] = React.useState('9120');
+  const [vouchHandle, setVouchHandle] = React.useState(() => '@demo_peer_' + (state.peerEvents.length + 1));
+  const [vouchXp, setVouchXp] = React.useState('8000');
   const [vouchRelationship, setVouchRelationship] = React.useState<'independent' | 'close_ring'>(
     'independent',
   );
-  const [vouchStatement, setVouchStatement] = React.useState('');
+  const [vouchStatement, setVouchStatement] = React.useState('Delivered the community laptop repair workshop as promised.');
 
   // Receipt-gated -1 Strike form
   const [selectedReceiptId, setSelectedReceiptId] = React.useState(
@@ -62,8 +60,6 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
   const [challengeEvidence, setChallengeEvidence] = React.useState('');
   const [arbitratingId, setArbitratingId] = React.useState<string | null>(null);
   const [arbitrationError, setArbitrationError] = React.useState<string | null>(null);
-
-  const vouchUrl = `https://haloreserve.app/vouch/${state.handle}`;
 
   const positiveEvents = state.peerEvents.filter((e) => e.delta === 1);
   const negativeEvents = state.peerEvents.filter((e) => e.delta === -1);
@@ -80,17 +76,25 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
     previewDampening,
   );
 
-  const handleCopyVouchLink = () => {
-    navigator.clipboard?.writeText(vouchUrl).catch(() => undefined);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2000);
+  function projectedXp(event: PeerEvent) {
+    return Math.max(1, Math.min(10000, breakdown.coreTotal +
+      computePeerModifier([event, ...state.peerEvents], state.slashedBondsXp)));
+  }
+  const preview: PeerEvent = {
+    eventId: 'preview', direction: 'RECEIVED', counterpartyHandle: vouchHandle.trim(),
+    counterpartyXp: previewIssuerXpNum, delta: 1, statement: vouchStatement.trim(),
+    interactionReceiptId: null, clusterDampeningCoeff: previewDampening,
+    effectiveXpDelta: previewEffectiveDelta, stakedXpBond: 0,
+    arbitrationStatus: 'VERIFIED', createdAtIso: '',
   };
-
+  const projected = projectedXp(preview);
   const [ratingError, setRatingError] = React.useState('');
   const recordRating = (event: PeerEvent) => {
     try {
       const signed = signRating(state.handle, event);
       setRatingError('');
+      setResult(event.counterpartyHandle + ' · Both signatures verified · ' +
+        breakdown.finalXp.toLocaleString() + ' → ' + projectedXp(event).toLocaleString() + ' XP');
       onAddPeerEvent(signed);
       return true;
     } catch {
@@ -102,7 +106,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
   const handleRecordVouch = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = vouchHandle.trim();
-    if (!cleaned.startsWith('@') || vouchStatement.trim().length < 10) return;
+    if (vouchStatement.trim().length < 10) return setRatingError('Describe the interaction in at least 10 characters.');
 
     const normalized = cleaned.toLowerCase();
     if (!/^@[a-z0-9_.-]{1,40}$/.test(normalized) || normalized === state.handle.toLowerCase() ||
@@ -110,21 +114,9 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
       setRatingError('Use a different demo peer. Self-ratings and repeat vouches are excluded.');
       return;
     }
-    const event: PeerEvent = {
-      eventId: crypto.randomUUID(),
-      direction: 'RECEIVED',
-      counterpartyHandle: cleaned,
-      counterpartyXp: previewIssuerXpNum,
-      delta: 1,
-      statement: vouchStatement.trim(),
-      interactionReceiptId: null,
-      clusterDampeningCoeff: previewDampening,
-      effectiveXpDelta: previewEffectiveDelta,
-      stakedXpBond: 0,
-      arbitrationStatus: 'VERIFIED',
-      createdAtIso: new Date().toISOString(),
-    };
+    const event = { ...preview, eventId: crypto.randomUUID(), createdAtIso: new Date().toISOString() };
     if (!recordRating(event)) return;
+    setVouchHandle('@demo_peer_' + (state.peerEvents.length + 2));
     setVouchStatement('');
   };
 
@@ -207,15 +199,15 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <section className="space-y-2 text-sm text-slate-300">
-        <h2 className="font-semibold text-white">How ratings affect Halo XP</h2>
+      <details className="space-y-2 text-sm text-slate-300">
+        <summary className="cursor-pointer font-semibold text-white">How ratings affect Halo XP</summary>
         <p>+1 and −1 are ratings. Received vouches depend on reviewer XP and shared contacts.
           Receipt-backed strikes depend on reviewer XP. Challenges pause the strike.
           Net weight × 40, less forfeited deposits, rounds down and stays within ±500 XP.</p>
         <p>New ratings use ML-DSA-87 and Ed25519 on this device. Signatures check the
           saved record. Peer names, receipts and reviewer XP are simulated.</p>
-        {ratingError && <p role="alert" className="text-rose-300">{ratingError}</p>}
-      </section>
+      </details>
+      {result && <div role="status" className="p-4 rounded-xl bg-cyan-300/10 text-cyan-200">{result}</div>}
       {/* Two-Tab Segmented Control */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div
@@ -269,44 +261,14 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
       {/* TAB A: VOUCH (+1) */}
       {activeTab === 'vouch' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Viral Vouch Link + Verified Testimonials Feed */}
-          <div className="lg:col-span-7 space-y-6">
-            <section className="rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="font-display text-lg font-bold text-white">
-                    Get Friends & Clients to Vouch for You (+1)
-                  </h2>
-                  <p className="text-xs text-[#8B95A7] mt-1">
-                    Send your link to people you’ve worked with or paid. Independent clients give
-                    full trust weight, while tight friend groups automatically scale down to stop
-                    fake farming.
-                  </p>
-                </div>
-                <Share2 className="w-5 h-5 text-[#3B82F6] shrink-0" />
-              </div>
-
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                <div className="flex-1 min-h-[46px] px-4 rounded-full bg-[#05070B] border border-[#222938] flex items-center font-mono text-xs text-white truncate">
-                  {vouchUrl}
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopyVouchLink}
-                  className="min-h-[46px] px-5 py-2.5 rounded-full bg-[#0052FF] hover:bg-[#1A66FF] text-white text-xs font-bold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
-                >
-                  {copiedLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                  {copiedLink ? 'Vouch Link Copied' : 'Copy My Vouch Link'}
-                </button>
-              </div>
-            </section>
-
+          {/* Local rating history */}
+          <div className="lg:col-span-7 order-last lg:order-first space-y-6">
             <section className="rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-base font-bold text-white">
                   Ratings on your profile
                 </h3>
-                <span className="text-xs text-[#8B95A7]">Quantum-Verified</span>
+                <span className="text-xs text-[#8B95A7]">{positiveEvents.filter(e => e.proof).length} locally signed</span>
               </div>
 
               <div className="divide-y divide-[#1B202C] border-t border-[#1B202C]">
@@ -350,7 +312,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
           <section className="lg:col-span-5 rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-4">
             <div>
               <h3 className="font-display text-lg font-bold text-white">
-                Add a +1 Vouch & See Weighting Live
+                Preview a rating
               </h3>
               <p className="text-xs text-[#8B95A7] mt-1">
                 Compare an independent client vouch against a tight friend-group vouch.
@@ -361,7 +323,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label htmlFor="vouch-handle" className="block text-xs text-[#8B95A7]">
-                    Friend or Client @handle
+                    Reviewer handle
                   </label>
                   <input
                     id="vouch-handle"
@@ -440,6 +402,12 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                 />
               </div>
 
+              <div aria-live="polite" className="rounded-xl border border-cyan-300/25 bg-cyan-300/5 p-4">
+                <p className="text-xs text-cyan-200">Projected score · +{projected - breakdown.finalXp} XP</p>
+                <div className="font-display font-semibold text-2xl">{breakdown.finalXp.toLocaleString()} → {projected.toLocaleString()}</div>
+              </div>
+              {ratingError && <p role="alert" className="text-rose-300">{ratingError}</p>}
+              {result && <p className="text-sm text-cyan-200">{result}</p>}
               <button
                 type="submit"
                 className="w-full min-h-[46px] px-4 py-2.5 rounded-full bg-white hover:bg-white/90 text-[#05070B] text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
@@ -467,6 +435,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
               </p>
             </div>
 
+            {ratingError && <p role="alert">{ratingError}</p>}
             {arbitrationError && (
               <div
                 role="alert"
@@ -621,7 +590,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
             <form onSubmit={handleFileStrike} className="space-y-4">
               <div className="space-y-1.5">
                 <label htmlFor="receipt-picker" className="block text-xs text-[#8B95A7]">
-                  Verified Transaction Receipt (Required)
+                  Demo transaction receipt
                 </label>
                 <select
                   id="receipt-picker"
@@ -669,7 +638,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                 type="submit"
                 className="w-full min-h-[46px] px-4 py-2.5 rounded-full bg-[#F43F5E]/15 hover:bg-[#F43F5E]/25 border border-[#F43F5E]/40 text-[#F43F5E] text-sm font-bold transition-colors"
               >
-                Submit Receipt-Verified -1 Report
+                Sign local −1 report
               </button>
             </form>
           </section>

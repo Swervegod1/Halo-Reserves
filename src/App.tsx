@@ -143,6 +143,7 @@ export default function App() {
   );
 
   const currentNav = NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0];
+  React.useEffect(() => { window.scrollTo(0, 0); }, [activeTab]);
 
   const handleCompleteKnowledgeCheck = (credential: VerifiedCredential) => {
     setState((prev) => ({

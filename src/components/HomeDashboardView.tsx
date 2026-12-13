@@ -11,7 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import type { HaloAppState, WorkspaceTab, XpBreakdown } from '../types/halo';
-import { formatUsd } from '../engine/haloEngine';
+import { formatUsd, computePeerModifier } from '../engine/haloEngine';
 import { HaloMetalCard } from './HaloMetalCard';
 
 interface HomeDashboardViewProps {
@@ -23,29 +23,6 @@ interface HomeDashboardViewProps {
   onRefreshDecay: (credId: string) => void;
 }
 
-type ChartRange = '1W' | '1M' | '3M' | '1Y';
-
-function buildXpSeries(currentXp: number, range: ChartRange): { points: number[]; delta: number; label: string } {
-  const offsets: Record<ChartRange, number[]> = {
-    '1W': [-95, -92, -84, -88, -70, -62, -55, -59, -36, -24, -10, 0],
-    '1M': [-240, -230, -205, -215, -178, -155, -162, -128, -95, -72, -32, 0],
-    '3M': [-620, -595, -540, -560, -475, -410, -430, -320, -245, -180, -75, 0],
-    '1Y': [-1480, -1410, -1290, -1330, -1140, -980, -1020, -790, -610, -420, -185, 0],
-  };
-  const labels: Record<ChartRange, string> = {
-    '1W': 'past 7 days',
-    '1M': 'past 30 days',
-    '3M': 'past 3 months',
-    '1Y': 'past year',
-  };
-  const arr = offsets[range].map((d) => Math.max(1, currentXp + d));
-  return {
-    points: arr,
-    delta: currentXp - arr[0],
-    label: labels[range],
-  };
-}
-
 export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   state,
   breakdown,
@@ -53,8 +30,6 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   onOpenPublicCard,
   onOpenKnowledgeCheck,
 }) => {
-  const [chartRange, setChartRange] = React.useState<ChartRange>('3M');
-
   const connectedStreams = state.gigStreams.filter((s) => s.connected);
   const unpaidTotalCents = connectedStreams.reduce((sum, s) => sum + s.unpaidEarningsCents, 0);
   const activeBatchRef = connectedStreams.find((s) => s.unpaidEarningsCents > 0)?.payoutBatchRef;
@@ -66,7 +41,14 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
   const pointsToGold = Math.max(0, 8500 - breakdown.finalXp);
   const goldProgressPct = Math.min(100, Math.round((breakdown.finalXp / 8500) * 100));
 
-  const series = buildXpSeries(breakdown.finalXp, chartRange);
+  // Replay the last six received ratings with today's core and dispute states.
+  const received = state.peerEvents.filter(e => e.direction === 'RECEIVED');
+  const points = Array.from({ length: Math.min(6, received.length) + 1 }, (_, i) =>
+    Math.min(10000, Math.max(1, breakdown.coreTotal +
+      computePeerModifier(received.slice(i), state.slashedBondsXp)))).reverse();
+  const latest = received[0];
+  const change = breakdown.finalXp - (points.at(-2) ?? breakdown.finalXp);
+  const series = { points: points.length === 1 ? [points[0], points[0]] : points };
   const minVal = Math.min(...series.points) - 60;
   const maxVal = Math.max(...series.points) + 40;
   const svgW = 520;
@@ -103,8 +85,8 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
       onClick: () => onNavigate('credit'),
     },
     {
-      label: 'Get +1 XP',
-      sub: 'Vouch link',
+      label: 'Ratings',
+      sub: 'Try a rating',
       icon: UserPlus,
       primary: false,
       onClick: () => onNavigate('graph'),
@@ -202,7 +184,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
             <div>
               <div className="text-xs font-medium text-[#8B95A7]">
-                Your Halo Trust Score · Public to Lenders & Landlords
+                Halo XP · Local profile
               </div>
               <div className="mt-1 flex items-baseline gap-3 flex-wrap">
                 <span
@@ -212,37 +194,21 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                   {breakdown.finalXp.toLocaleString()}
                 </span>
                 <span className="text-sm font-mono text-[#8B95A7]">/ 10,000 XP</span>
-                <span className="text-sm font-semibold text-[#22C55E] tabular-nums-strict">
-                  +{series.delta.toLocaleString()} {series.label}
+                <span className="text-sm font-semibold text-cyan-300 tabular-nums-strict">
+                  {breakdown.peerModifier >= 0 ? '+' : ''}{breakdown.peerModifier} from peers
                 </span>
               </div>
             </div>
 
-            {/* Interactive Timeframe Tabs (Coinbase style) */}
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#05070B] border border-[#222938] self-start">
-              {(['1W', '1M', '3M', '1Y'] as const).map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setChartRange(r)}
-                  className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors ${
-                    chartRange === r
-                      ? 'bg-[#161B26] text-white'
-                      : 'text-[#8B95A7] hover:text-white'
-                  }`}
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
+            <button onClick={() => onNavigate('graph')} className="rounded-full px-4 py-2 bg-cyan-200 text-slate-950 font-semibold text-sm self-start shrink-0">Try a rating →</button>
           </div>
-
+          <div className="text-xs text-slate-400">Rating impact · last {series.points.length - 1} steps with today’s core XP</div>
           {/* Smooth Glowing Area Sparkline */}
           <div className="w-full pt-1">
             <svg
               viewBox={`0 0 ${svgW} ${svgH}`}
               role="img"
-              aria-label={`Halo XP growth chart reaching ${breakdown.finalXp.toLocaleString()} XP`}
+              aria-label={`Rating impact chart reaching ${breakdown.finalXp.toLocaleString()} XP`}
               className="w-full h-[156px] overflow-visible"
             >
               <defs>
@@ -286,6 +252,12 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
             </svg>
           </div>
 
+          <div className="flex flex-wrap justify-between items-center gap-2 text-sm">
+            <div>Latest received · {latest?.counterpartyHandle ?? 'None'}
+              <div className="text-xs text-slate-400">{latest?.proof ? 'Dual signature verified locally' : 'Demo profile'}</div>
+            </div>
+            <strong className="font-mono">{points.at(-2)?.toLocaleString()} → {breakdown.finalXp.toLocaleString()} ({change > 0 ? '+' : ''}{change} XP)</strong>
+          </div>
           {/* Gold Tier Progress + Direct Boost Button */}
           <div className="pt-4 border-t border-[#222938] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex-1 space-y-2 min-w-0">
@@ -439,7 +411,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                     {adv.railUsed === 'RTP' ? 'Arrived in ~8s' : 'Same-Day ACH'} · $0.00 fee
                   </div>
                 </div>
-                <span className="font-mono text-sm font-semibold text-[#22C55E] tabular-nums-strict shrink-0">
+                <span className="font-mono text-sm font-semibold text-cyan-300 tabular-nums-strict shrink-0">
                   +{formatUsd(adv.amountCents)}
                 </span>
               </div>
@@ -473,7 +445,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
                     <div className="text-xs text-[#8B95A7] truncate">“{ev.statement}”</div>
                   </div>
                   <span className="font-mono text-xs font-semibold text-[#22C55E] shrink-0">
-                    +{ev.effectiveXpDelta.toFixed(2)} XP
+                    +{ev.effectiveXpDelta.toFixed(2)} weight
                   </span>
                 </div>
               ))}
