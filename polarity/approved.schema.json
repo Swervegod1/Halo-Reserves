@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "const": "approved"
+    },
+    "family": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "domain": {
+      "enum": [
+        "Ethical reasoning",
+        "Personal accountability",
+        "Conflict resolution",
+        "Financial literacy",
+        "Cooperation",
+        "Critical thinking",
+        "Perspective-taking",
+        "Professional responsibility",
+        "Digital safety",
+        "Community problem-solving"
+      ]
+    },
+    "difficulty": {
+      "type": "string",
+      "minLength": 1
+    },
+    "facts": {
+      "type": "string",
+      "minLength": 1
+    },
+    "question": {
+      "type": "string",
+      "minLength": 1
+    },
+    "clarification": {
+      "type": "string",
+      "minLength": 1
+    },
+    "es": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minItems": 5,
+      "uniqueItems": true
+    },
+    "rubric": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "acceptable": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 2,
+          "uniqueItems": true
+        },
+        "misconceptions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "rule": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "version",
+        "acceptable",
+        "misconceptions",
+        "rule"
+      ]
+    },
+    "accessibility": {
+      "const": "approved"
+    },
+    "cultural": {
+      "const": "approved"
+    },
+    "linguistic": {
+      "const": "approved"
+    }
+  },
+  "required": [
+    "id",
+    "version",
+    "status",
+    "family",
+    "domain",
+    "difficulty",
+    "facts",
+    "question",
+    "clarification",
+    "es",
+    "rubric",
+    "accessibility",
+    "cultural",
+    "linguistic"
+  ]
+}

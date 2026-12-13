@@ -469,6 +469,11 @@ export default function App() {
 
         {/* Active Workspace Viewport */}
         <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 pb-24 lg:pb-12">
+          {['localhost', '127.0.0.1'].includes(window.location.hostname) && (
+            <a className="mb-5 flex items-center justify-between rounded-xl border border-cyan-300/25 bg-cyan-300/5 p-4 text-sm text-cyan-100" href="http://127.0.0.1:4782/" target="_blank" rel="noopener noreferrer">
+              <strong>Polarity · POLARIS</strong><span>Local learning simulation ↗</span>
+            </a>
+          )}
           {activeTab === 'home' && (
             <HomeDashboardView
               state={state}
