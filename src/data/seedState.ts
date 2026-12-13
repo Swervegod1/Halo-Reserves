@@ -310,7 +310,6 @@ export function createInitialHaloState(): HaloAppState {
         effectiveXpDelta: 0.88,
         stakedXpBond: 0,
         arbitrationStatus: 'VERIFIED',
-        pqcSignatureShort: 'mldsa87:7a4f...c81e',
         createdAtIso: '2026-11-27T09:15:00Z',
       },
       {
@@ -326,7 +325,6 @@ export function createInitialHaloState(): HaloAppState {
         effectiveXpDelta: 0.86,
         stakedXpBond: 0,
         arbitrationStatus: 'VERIFIED',
-        pqcSignatureShort: 'mldsa87:3b92...14a0',
         createdAtIso: '2026-12-01T10:02:00Z',
       },
       {
@@ -342,7 +340,6 @@ export function createInitialHaloState(): HaloAppState {
         effectiveXpDelta: 0.21,
         stakedXpBond: 0,
         arbitrationStatus: 'VERIFIED',
-        pqcSignatureShort: 'mldsa87:e10c...6f54',
         createdAtIso: '2026-11-18T18:45:00Z',
       },
       {
@@ -358,7 +355,6 @@ export function createInitialHaloState(): HaloAppState {
         effectiveXpDelta: -1.11,
         stakedXpBond: 0,
         arbitrationStatus: 'VERIFIED',
-        pqcSignatureShort: 'mldsa87:9d40...bb21',
         createdAtIso: '2026-11-30T08:10:00Z',
       },
     ],

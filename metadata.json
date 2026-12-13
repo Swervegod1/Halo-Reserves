@@ -1,6 +1,6 @@
 {
   "name": "Halo Reserve",
-  "description": "Quantum-native global financial, P2P credit, and 1–10,000 XP reputation operating system with post-quantum hidden-balance vaults and $0-fee instant gig payouts.",
+  "description": "Explore Halo Reserves, a banking prototype with hybrid post-quantum cryptography and a ratings-based social credit experiment using Halo XP.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

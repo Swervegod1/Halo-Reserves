@@ -193,7 +193,7 @@ export const HaloMetalCard: React.FC<HaloMetalCardProps> = ({
             <div className="text-[11px] text-[#8B95A7] mt-0.5">
               {revealed
                 ? `+ ${formatUsd(revealed.rwaEquityEstimateCents)} private assets backed`
-                : 'Quantum Shield active · Zero balance leaks'}
+                : 'Local vault demo · Use fictional data'}
             </div>
           </div>
 

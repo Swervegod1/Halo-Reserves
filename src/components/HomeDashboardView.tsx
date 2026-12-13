@@ -482,7 +482,7 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
           <div className="pt-3 border-t border-[#222938] flex items-center justify-between text-xs text-[#8B95A7]">
             <span className="inline-flex items-center gap-1.5 text-[#E5C07B]">
               <ShieldCheck className="w-4 h-4" />
-              Post-Quantum Vault Active
+              Post-Quantum Vault Demo
             </span>
             <button
               type="button"

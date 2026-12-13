@@ -1,3 +1,4 @@
+import { signRating } from '../engine/ratings';
 import React from 'react';
 import {
   Share2,
@@ -85,13 +86,32 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
+  const [ratingError, setRatingError] = React.useState('');
+  const recordRating = (event: PeerEvent) => {
+    try {
+      const signed = signRating(state.handle, event);
+      setRatingError('');
+      onAddPeerEvent(signed);
+      return true;
+    } catch {
+      setRatingError('Could not sign and verify this rating. Nothing was added.');
+      return false;
+    }
+  };
+
   const handleRecordVouch = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = vouchHandle.trim();
     if (!cleaned.startsWith('@') || vouchStatement.trim().length < 10) return;
 
+    const normalized = cleaned.toLowerCase();
+    if (!/^@[a-z0-9_.-]{1,40}$/.test(normalized) || normalized === state.handle.toLowerCase() ||
+        positiveEvents.some(ev => ev.counterpartyHandle.toLowerCase() === normalized)) {
+      setRatingError('Use a different demo peer. Self-ratings and repeat vouches are excluded.');
+      return;
+    }
     const event: PeerEvent = {
-      eventId: `EVT-${Math.floor(1000 + Math.random() * 9000)}`,
+      eventId: crypto.randomUUID(),
       direction: 'RECEIVED',
       counterpartyHandle: cleaned,
       counterpartyXp: previewIssuerXpNum,
@@ -102,12 +122,9 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
       effectiveXpDelta: previewEffectiveDelta,
       stakedXpBond: 0,
       arbitrationStatus: 'VERIFIED',
-      pqcSignatureShort: `mldsa87:${Math.random().toString(16).slice(2, 6)}...${Math.random()
-        .toString(16)
-        .slice(2, 6)}`,
       createdAtIso: new Date().toISOString(),
     };
-    onAddPeerEvent(event);
+    if (!recordRating(event)) return;
     setVouchStatement('');
   };
 
@@ -116,7 +133,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
     setStrikeError(null);
     const receipt = state.receipts.find((r) => r.receiptId === selectedReceiptId);
     if (!receipt) {
-      setStrikeError('A verified Interaction Receipt is mandatory to file a -1 XP strike.');
+      setStrikeError('A verified Interaction Receipt is mandatory to file a -1 strike.');
       return;
     }
     if (strikeStatement.trim().length < 15) {
@@ -127,12 +144,12 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
       (ev) => ev.delta === -1 && ev.interactionReceiptId === receipt.receiptId,
     );
     if (alreadyFiled) {
-      setStrikeError('A -1 XP strike has already been filed for this interaction receipt.');
+      setStrikeError('A -1 strike has already been filed for this interaction receipt.');
       return;
     }
 
     const event: PeerEvent = {
-      eventId: `EVT-${Math.floor(1000 + Math.random() * 9000)}`,
+      eventId: crypto.randomUUID(),
       direction: 'ISSUED',
       counterpartyHandle: receipt.counterpartyHandle,
       counterpartyXp: receipt.counterpartyXp,
@@ -143,12 +160,9 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
       effectiveXpDelta: computeEffectiveStrikeDelta(breakdown.finalXp),
       stakedXpBond: 0,
       arbitrationStatus: 'VERIFIED',
-      pqcSignatureShort: `mldsa87:${Math.random().toString(16).slice(2, 6)}...${Math.random()
-        .toString(16)
-        .slice(2, 6)}`,
       createdAtIso: new Date().toISOString(),
     };
-    onAddPeerEvent(event);
+    if (!recordRating(event)) return;
     setStrikeStatement('');
   };
 
@@ -193,6 +207,15 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <section className="space-y-2 text-sm text-slate-300">
+        <h2 className="font-semibold text-white">How ratings affect Halo XP</h2>
+        <p>+1 and −1 are ratings. Received vouches depend on reviewer XP and shared contacts.
+          Receipt-backed strikes depend on reviewer XP. Challenges pause the strike.
+          Net weight × 40, less forfeited deposits, rounds down and stays within ±500 XP.</p>
+        <p>New ratings use ML-DSA-87 and Ed25519 on this device. Signatures check the
+          saved record. Peer names, receipts and reviewer XP are simulated.</p>
+        {ratingError && <p role="alert" className="text-rose-300">{ratingError}</p>}
+      </section>
       {/* Two-Tab Segmented Control */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div
@@ -211,7 +234,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                 : 'text-[#8B95A7] hover:text-white'
             }`}
           >
-            Friend Vouches (+1 XP) · {positiveEvents.length}
+            Friend Vouches (+1) · {positiveEvents.length}
           </button>
           <button
             type="button"
@@ -224,7 +247,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                 : 'text-[#8B95A7] hover:text-white'
             }`}
           >
-            Disputes (-1 XP) · {negativeEvents.length}
+            Disputes (-1) · {negativeEvents.length}
           </button>
         </div>
 
@@ -243,7 +266,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
         </div>
       </div>
 
-      {/* TAB A: VOUCH (+1 XP) */}
+      {/* TAB A: VOUCH (+1) */}
       {activeTab === 'vouch' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: Viral Vouch Link + Verified Testimonials Feed */}
@@ -252,7 +275,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="font-display text-lg font-bold text-white">
-                    Get Friends & Clients to Vouch for You (+1 XP)
+                    Get Friends & Clients to Vouch for You (+1)
                   </h2>
                   <p className="text-xs text-[#8B95A7] mt-1">
                     Send your link to people you’ve worked with or paid. Independent clients give
@@ -281,7 +304,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
             <section className="rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="font-display text-base font-bold text-white">
-                  Signed Testimonials on Your Profile
+                  Ratings on your profile
                 </h3>
                 <span className="text-xs text-[#8B95A7]">Quantum-Verified</span>
               </div>
@@ -305,7 +328,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                             isDampened ? 'text-[#F59E0B]' : 'text-[#22C55E]'
                           }`}
                         >
-                          +{ev.effectiveXpDelta.toFixed(2)} XP ·{' '}
+                          +{ev.effectiveXpDelta.toFixed(2)} weight ·{' '}
                           {isDampened
                             ? `Close Circle · Dampened (${ev.clusterDampeningCoeff.toFixed(2)}x)`
                             : `Independent · Full Weight (${ev.clusterDampeningCoeff.toFixed(2)}x)`}
@@ -313,7 +336,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                       </div>
                       <p className="text-sm text-white/90 leading-relaxed">“{ev.statement}”</p>
                       <div className="text-[11px] font-mono text-[#8B95A7]">
-                        Signed {ev.pqcSignatureShort}
+                        {ev.proof ? 'Local dual signature verified' : 'Unsigned sample'}
                         {ev.interactionReceiptId ? ` · Receipt ${ev.interactionReceiptId}` : ''}
                       </div>
                     </article>
@@ -327,7 +350,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
           <section className="lg:col-span-5 rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-4">
             <div>
               <h3 className="font-display text-lg font-bold text-white">
-                Add a +1 XP Vouch & See Weighting Live
+                Add a +1 Vouch & See Weighting Live
               </h3>
               <p className="text-xs text-[#8B95A7] mt-1">
                 Compare an independent client vouch against a tight friend-group vouch.
@@ -398,13 +421,13 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                   Trust Multiplier: {previewDampening.toFixed(2)}x
                 </span>
                 <span className="text-[#22C55E] font-bold tabular-nums-strict">
-                  Boost: +{previewEffectiveDelta.toFixed(2)} XP
+                  Rating weight +{previewEffectiveDelta.toFixed(2)}
                 </span>
               </div>
 
               <div className="space-y-1.5">
                 <label htmlFor="vouch-statement" className="block text-xs text-[#8B95A7]">
-                  Public Statement (min 10 chars)
+                  Local statement (min 10 chars)
                 </label>
                 <textarea
                   id="vouch-statement"
@@ -422,25 +445,25 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                 className="w-full min-h-[46px] px-4 py-2.5 rounded-full bg-white hover:bg-white/90 text-[#05070B] text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
               >
                 <UserPlus className="w-4 h-4" />
-                Sign & Post +1 XP Vouch
+                Sign local +1 rating
               </button>
             </form>
           </section>
         </div>
       )}
 
-      {/* TAB B: FAIR DISPUTES (-1 XP) */}
+      {/* TAB B: FAIR DISPUTES (-1) */}
       {activeTab === 'disputes' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: Active Strikes & Staked Arbitration Queue */}
           <section className="lg:col-span-7 rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-5">
             <div>
               <h2 className="font-display text-lg font-bold text-white">
-                Fair Disputes (-1 XP) · Receipt Required
+                Fair Disputes (-1) · Receipt Required
               </h2>
               <p className="text-xs text-[#8B95A7] mt-1">
-                Random strangers can never troll your score. Every -1 XP report requires a real
-                transaction receipt, and false reports get fined 50 XP when challenged.
+                Each negative rating needs a simulated
+                transaction receipt. Challenging a received rating puts 50 XP at risk.
               </p>
             </div>
 
@@ -466,7 +489,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                           : `Filed against ${ev.counterpartyHandle}`}
                       </span>
                       <span className="font-mono text-[#8B95A7]">
-                        · Receipt {ev.interactionReceiptId}
+                        · Receipt {ev.interactionReceiptId} · {ev.proof ? 'Local dual signature verified' : 'Unsigned sample'}
                       </span>
                     </div>
 
@@ -480,12 +503,12 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                       }`}
                     >
                       {ev.arbitrationStatus === 'SLASHED'
-                        ? 'CLEARED · False Report Fined (-50 XP)'
+                        ? 'CLEARED · Deposit returned'
                         : ev.arbitrationStatus === 'UPHELD'
                           ? 'UPHELD · Bond Forfeited (-50 XP)'
                           : ev.arbitrationStatus === 'CHALLENGED'
                             ? `IN REVIEW · ${ev.stakedXpBond} XP Deposit`
-                            : 'ACTIVE · -1 XP Report'}
+                            : 'ACTIVE · -1 Report'}
                     </span>
                   </div>
 
@@ -584,11 +607,11 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
             </div>
           </section>
 
-          {/* Right: Receipt-Gated -1 XP Strike Filing Form */}
+          {/* Right: Receipt-Gated -1 Strike Filing Form */}
           <section className="lg:col-span-5 rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-4">
             <div>
               <h3 className="font-display text-lg font-bold text-white">
-                Report Bad Business (-1 XP)
+                Report Bad Business (-1)
               </h3>
               <p className="text-xs text-[#8B95A7] mt-1">
                 Pick a verified receipt from a real payment, loan, or gig deal to report a breach.
@@ -616,7 +639,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
 
               <div className="space-y-1.5">
                 <label htmlFor="strike-statement" className="block text-xs text-[#8B95A7]">
-                  What Happened? (Signed Permanently)
+                  What happened? Use fictional details.
                 </label>
                 <textarea
                   id="strike-statement"
@@ -638,7 +661,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
               <div className="p-3.5 rounded-2xl bg-[#05070B] border border-[#222938] text-[11px] text-[#8B95A7] flex items-start gap-2">
                 <ShieldCheck className="w-4 h-4 text-[#3B82F6] shrink-0 mt-0.5" />
                 <span>
-                  Filing a false report carries a 50 XP penalty if challenged and proven untrue.
+                  Filing a report here only adds a local demo record.
                 </span>
               </div>
 
@@ -646,7 +669,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                 type="submit"
                 className="w-full min-h-[46px] px-4 py-2.5 rounded-full bg-[#F43F5E]/15 hover:bg-[#F43F5E]/25 border border-[#F43F5E]/40 text-[#F43F5E] text-sm font-bold transition-colors"
               >
-                Submit Receipt-Verified -1 XP Report
+                Submit Receipt-Verified -1 Report
               </button>
             </form>
           </section>
