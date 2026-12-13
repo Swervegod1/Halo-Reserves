@@ -49,29 +49,6 @@
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-/* Huawei / Revolut Metal Brushed Obsidian & Champagne Gold Card Finish */
-.halo-metal-card {
-  background:
-    radial-gradient(120% 90% at 88% 12%, rgba(229, 192, 123, 0.22) 0%, rgba(229, 192, 123, 0.04) 42%, transparent 68%),
-    radial-gradient(90% 80% at 10% 95%, rgba(0, 82, 255, 0.16) 0%, transparent 60%),
-    linear-gradient(135deg, #171B24 0%, #0D1017 48%, #090B10 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    inset 0 -1px 0 rgba(229, 192, 123, 0.14),
-    0 24px 48px -20px rgba(0, 0, 0, 0.85);
-}
-
-.halo-metal-card-gold {
-  background:
-    radial-gradient(120% 90% at 85% 15%, rgba(229, 192, 123, 0.36) 0%, rgba(229, 192, 123, 0.08) 48%, transparent 72%),
-    radial-gradient(90% 80% at 15% 95%, rgba(229, 192, 123, 0.16) 0%, transparent 60%),
-    linear-gradient(135deg, #211D15 0%, #12100C 52%, #0A0908 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(229, 192, 123, 0.32),
-    inset 0 -1px 0 rgba(229, 192, 123, 0.2),
-    0 24px 48px -20px rgba(0, 0, 0, 0.85);
-}
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -79,4 +56,83 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Halo Reserve · engraved alloy */
+:root { --ice:#a6ecfa; --rule:#222d37; --muted:#9eacbd; }
+:focus-visible {outline:2px solid var(--ice);outline-offset:4px}
+button:not(:disabled){cursor:pointer}
+.hr-rail {background:#090e14}
+.hr-rail nav {padding:32px 16px}
+.hr-rail nav button {border-radius:9px;font-weight:500;min-height:48px}
+.hr-rail nav [aria-current] {background:#13232d;box-shadow:inset 2px 0 var(--ice);color:var(--ice)}
+.hr-rail nav [aria-current] svg,nav[aria-label="Mobile Bottom Navigation"] [aria-current]{color:var(--ice)}
+.hr-bar button {background:transparent;color:#dce6ee;border:1px solid #34414f;border-radius:9px}
+.hr-bar button:hover {color:var(--ice);background:#11202b}
+.hr-home {font-variant-numeric:tabular-nums;container-type:inline-size}
+.hr-line,.hr-payout,.hr-entry,.hr-brand,.hr-home a,.hr-home button,.hr-change,.hr-reveal {display:flex;align-items:center;gap:8px}
+.hr-line {justify-content:space-between}
+.hr-intro {margin:0 0 24px}
+.hr-intro h2 {font-size:clamp(24px,3.6cqw,40px);letter-spacing:-.045em;font-weight:550}
+.hr-home a,.hr-model,.hr-rule button,.hr-payout button {color:var(--ice);font-size:13px;font-weight:550;min-height:44px}
+.hr-home button:hover,.hr-home a:hover {color:white}
+.hr-grid {display:grid;grid-template-columns:1.05fr 1fr;gap:clamp(24px,4cqw,56px)}
+.hr-grid section {min-width:0}
+.hr-home h3 {font-size:18px;font-weight:550;letter-spacing:-.025em}
+.halo-metal-card,.halo-metal-card-gold {
+  isolation:isolate;container-type:inline-size;border-radius:19px;
+  background:repeating-linear-gradient(170deg,#deefff04 0 1px,transparent 1px 3px),
+    radial-gradient(ellipse at 86% 38%,#1d465b 0%,transparent 49%),
+    linear-gradient(137deg,#394754,#152333 27%,#0b131e 60%,#233347);
+  box-shadow:inset 0 1px 0 #fff4,inset 0 -2px 2px #0006,0 18px 36px -24px #000;
+}
+.halo-metal-card-gold {background:linear-gradient(135deg,#494036,#141619 45%,#392d21)}
+.hr-engraving {position:absolute;height:100%;width:100%;inset:0;mask-image:linear-gradient(90deg,transparent 26%,black 75%,#0009)}
+.hr-lock {position:absolute;top:0;left:0;height:2px;background:var(--ice);transition:width 1s linear}
+.hr-face {position:relative;display:flex;flex-direction:column;justify-content:space-between;min-height:max(232px,58cqw);padding:clamp(17px,5.5cqw,34px);gap:15px;text-shadow:0 1px 6px #020812}
+.hr-brand {font-size:12px;letter-spacing:.19em;font-weight:650}
+.hr-brand i {width:29px;height:16px;transform:rotate(-27deg);border:2px solid #d8f8ff;border-radius:100%;box-shadow:0 3px 0 -1px #7adbf2}
+.hr-reveal {font-size:13px;color:#c4d7e4;min-height:40px}
+.hr-balance {font-size:clamp(26px,8cqw,47px);letter-spacing:-.035em;line-height:1.15;overflow-wrap:anywhere;white-space:pre-wrap}
+.hr-signature {font:12px var(--font-mono);color:#e2edf4}
+.hr-signature span:last-child {letter-spacing:.2em;font-size:10px}
+.hr-actions {display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:16px}
+.hr-actions button {justify-content:center;background:#0f161e;border:1px solid var(--rule);min-height:69px;flex-direction:column;border-radius:10px;font-size:12px}
+.hr-actions button:hover {border-color:#7794a5;background:#192732}
+.hr-actions button:first-child,.hr-actions button:first-child:hover {background:var(--ice);color:#07151f;border-color:transparent;font-weight:650}
+.hr-score {display:flex;flex-direction:column}
+.hr-ranges {display:flex}
+.hr-ranges button {font:12px var(--font-mono);min-height:40px;padding:0 10px;color:var(--muted)}
+.hr-ranges [aria-pressed=true] {color:var(--ice);box-shadow:inset 0 -2px var(--ice)}
+.hr-total {font:550 clamp(44px,5.6cqw,68px)/1.16 var(--font-display);letter-spacing:-.06em;margin:12px 0 4px}
+.hr-total small,.hr-meta,.hr-payout small {color:var(--muted);font:12px var(--font-mono);letter-spacing:0}
+.hr-change {color:var(--ice);font-size:13px}
+.hr-plot {width:100%;height:116px;flex:1 0 116px}
+.hr-rule {margin-top:18px;border-top:1px solid var(--rule);padding-top:10px}
+.hr-payout {margin:32px 0;gap:24px;padding:21px 0;border-block:1px solid var(--rule)}
+.hr-payout strong {display:block;font-size:27px;font-weight:550;letter-spacing:-.04em}
+.hr-payout span,.hr-empty {font-size:14px;color:var(--muted)}
+.hr-payout button,.hr-entry span {margin-left:auto}
+.hr-factor,.hr-entry {width:100%;min-height:56px;font-size:14px;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+.hr-home .hr-factor {display:grid;grid-template-columns:1.65fr 1fr 52px 16px;text-align:left}
+.hr-factor span+meter+span,.hr-entry span {text-align:right;font:13px var(--font-mono);color:#cddbe9}
+.hr-factor meter {width:100%;height:6px;appearance:none;background:#24313b;border:none;border-radius:2px}
+.hr-factor meter::-webkit-meter-bar {background:#24313b;border:0}
+.hr-factor meter::-webkit-meter-optimum-value {background:#80cfdf}
+.hr-factor meter::-moz-meter-bar {background:#80cfdf}
+.hr-factor svg,.hr-entry svg {color:#88a7ba;flex-shrink:0}
+.hr-empty,.hr-model {margin-top:16px}
+@container (max-width:730px) {
+  .hr-grid {grid-template-columns:1fr;gap:32px}
+  .hr-payout {gap:8px;margin:22px 0}
+  .hr-payout span {display:none}
+  .hr-ranges button {padding:0 8px}
+  .hr-rule button,.hr-payout button,.hr-meta {font-size:11px}
+  .hr-intro {margin-bottom:14px}
+  .hr-actions {gap:5px}
+  .hr-plot {max-height:145px}
+}
+@media(max-width:480px){
+  .hr-bar button {padding:0 9px}
+  .hr-bar h1 {font-size:14px}
 }

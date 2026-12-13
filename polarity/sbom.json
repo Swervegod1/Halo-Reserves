@@ -1,0 +1,8 @@
+{
+ "bomFormat":"CycloneDX","specVersion":"1.5","version":1,
+ "metadata":{"component":{"type":"application","name":"halo-polarity-local","version":"0.1.0"}},
+ "components":[
+  {"type":"application","name":"node","version":"24.24.0","licenses":[{"license":{"id":"MIT"}}],"externalReferences":[{"type":"license","url":"https://github.com/nodejs/node/blob/v24.24.0/LICENSE"}]},
+  {"type":"library","name":"playwright","version":"1.62.0","scope":"optional","purl":"pkg:pypi/playwright@1.62.0","licenses":[{"license":{"id":"Apache-2.0"}}]}
+ ]
+}
