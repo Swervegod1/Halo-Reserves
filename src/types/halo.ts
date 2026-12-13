@@ -137,7 +137,14 @@ export interface PeerEvent {
   stakedXpBond: number;
   arbitrationStatus: 'VERIFIED' | 'CHALLENGED' | 'UPHELD' | 'SLASHED';
   arbiterNotes?: string;
-  pqcSignatureShort: string;
+  pqcSignatureShort?: string; // Legacy display field, never trusted
+  proof?: {
+    version: 1;
+    mlPublic: string;
+    edPublic: string;
+    mlSignature: string;
+    edSignature: string;
+  };
   createdAtIso: string;
 }
 

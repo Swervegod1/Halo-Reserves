@@ -27,6 +27,7 @@ import { HomeDashboardView } from './components/HomeDashboardView';
 import { HiddenVaultView } from './components/HiddenVaultView';
 import { GigPayView } from './components/GigPayView';
 import { CreditRwaView } from './components/CreditRwaView';
+import { restoreRatings } from './engine/ratings';
 import { PeerGraphView } from './components/PeerGraphView';
 import { BlueprintView } from './components/BlueprintView';
 import { PublicHandleModal } from './components/PublicHandleModal';
@@ -48,7 +49,7 @@ const NAV_ITEMS: Array<{
     label: 'Home',
     shortLabel: 'Home',
     title: 'Welcome back, Chase',
-    subtitle: 'Your balance stays hidden. Only your XP Trust Score is public.',
+    subtitle: 'Explore post-quantum banking and a community rating system.',
     icon: LayoutDashboard,
   },
   {
@@ -72,15 +73,15 @@ const NAV_ITEMS: Array<{
     label: 'Borrow & Earn',
     shortLabel: 'Loans',
     title: 'Borrow, Lend & Backed Assets',
-    subtitle: '0% friend loans, 10.4% yield pools, private asset credit lines, and scam-proof escrow',
+    subtitle: '0% friend loans, 10.4% yield pools, private asset credit lines, and simulated escrow',
     icon: Landmark,
   },
   {
     id: 'graph',
-    label: 'Vouches',
-    shortLabel: 'Vouches',
-    title: 'Friend Vouches (+1) & Disputes (-1)',
-    subtitle: 'Grow your score with real people and stay protected against fake reviews',
+    label: 'Ratings',
+    shortLabel: 'Ratings',
+    title: 'Peer ratings & disputes',
+    subtitle: 'Explore how peer feedback changes your Halo XP.',
     icon: Users,
   },
   {
@@ -100,6 +101,12 @@ function loadSavedState(): HaloAppState {
     const parsed = JSON.parse(raw) as HaloAppState;
     if (!parsed || typeof parsed.handle !== 'string' || !Array.isArray(parsed.credentials)) {
       return createInitialHaloState();
+    }
+    const accepted = restoreRatings(parsed.handle, parsed.peerEvents, createInitialHaloState().peerEvents);
+    if (accepted.length !== parsed.peerEvents.length) {
+      // Retain legacy unsigned entries for inspection, outside the score.
+      window.localStorage.setItem(STORAGE_KEY + '_before_rating_check', raw);
+      parsed.peerEvents = accepted;
     }
     return parsed;
   } catch {
@@ -136,6 +143,7 @@ export default function App() {
   );
 
   const currentNav = NAV_ITEMS.find((item) => item.id === activeTab) ?? NAV_ITEMS[0];
+  React.useEffect(() => { window.scrollTo(0, 0); }, [activeTab]);
 
   const handleCompleteKnowledgeCheck = (credential: VerifiedCredential) => {
     setState((prev) => ({
@@ -413,7 +421,7 @@ export default function App() {
         {/* Quiet Sidebar Footer */}
         <div className="p-4 border-t border-[#1B202C] space-y-2.5">
           <div className="text-[11px] text-[#8B95A7]">
-            Quantum Shield · Balance Hidden
+            Post-quantum demo
           </div>
           <button
             type="button"
@@ -469,6 +477,9 @@ export default function App() {
 
         {/* Active Workspace Viewport */}
         <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 pb-24 lg:pb-12">
+          <p className="mb-5 border-l-2 border-cyan-400 pl-3 text-sm text-slate-300">
+            Halo Reserves · Banking simulation only. Use fictional data. Balances and ratings are stored locally. No real loans or transfers.
+          </p>
           {activeTab === 'home' && (
             <HomeDashboardView
               state={state}
