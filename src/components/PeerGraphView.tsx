@@ -8,13 +8,27 @@ import {
   Gavel,
   UserPlus,
   AlertCircle,
+  Sparkles,
+  Search,
+  Sliders,
+  Link2,
+  CheckCircle2,
+  Scale,
+  Loader2,
 } from 'lucide-react';
-import type { HaloAppState, PeerEvent, XpBreakdown } from '../types/halo';
+import type {
+  HaloAppState,
+  PeerEvent,
+  SocialPlatformAccount,
+  XpBreakdown,
+} from '../types/halo';
 import {
   ARBITRATION_STAKE_XP,
   computeEffectiveEndorsementDelta,
   computeEffectiveStrikeDelta,
   computeJaccardDampening,
+  computeSocialPlatformMetrics,
+  simulateSocialScoreProjection,
 } from '../engine/haloEngine';
 
 interface PeerGraphViewProps {
@@ -27,9 +41,38 @@ interface PeerGraphViewProps {
     verdict: 'UPHELD' | 'SLASHED',
     arbiterNotes: string,
   ) => void;
+  onToggleSocialAccount: (accountId: string) => void;
+  onUpdateSocialAccount: (accountId: string, patch: Partial<SocialPlatformAccount>) => void;
 }
 
 const TARGET_NEIGHBORS = ['@kyle_vb', '@marcus_vb', '@tanya_vb', '@devon_builds', '@elena_ebay'];
+
+interface DecisionResult {
+  model: string;
+  isAuthentic: { probability: number; confidence: number } | null;
+  routing: {
+    choice: string;
+    confidence: number;
+    probabilities: Record<string, number>;
+  } | null;
+  credibility: {
+    score: number;
+    maxScore: number;
+    normalizedPct: number;
+    confidence: number;
+    legend: Record<string, string>;
+    probabilities: Record<string, number>;
+  } | null;
+}
+
+interface SemanticMatch {
+  id: string;
+  title: string;
+  text: string;
+  meta: string;
+  similarity: number;
+  matchPct: number;
+}
 
 export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
   state,
@@ -37,11 +80,25 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
   onAddPeerEvent,
   onChallengeStrike,
   onResolveArbitration,
+  onToggleSocialAccount,
+  onUpdateSocialAccount,
 }) => {
-  const [activeTab, setActiveTab] = React.useState<'vouch' | 'disputes'>('vouch');
+  const [activeTab, setActiveTab] = React.useState<'social' | 'vouch' | 'disputes' | 'intel'>(
+    'social',
+  );
   const [copiedLink, setCopiedLink] = React.useState(false);
 
-  // Incoming +1 Vouch form (demonstrates Jaccard dampening live)
+  // What-If Social Score Simulator state
+  const [simExtraPlatforms, setSimExtraPlatforms] = React.useState(1);
+  const [simExtraFollowers, setSimExtraFollowers] = React.useState(2500);
+  const [simExtraIndVouches, setSimExtraIndVouches] = React.useState(2);
+  const [simClearStrikes, setSimClearStrikes] = React.useState(1);
+
+  // Quick add/edit social account audit state
+  const [auditingAccountId, setAuditingAccountId] = React.useState<string | null>(null);
+  const [socialAuditNote, setSocialAuditNote] = React.useState<string | null>(null);
+
+  // Incoming +1 Vouch form
   const [vouchHandle, setVouchHandle] = React.useState('@sara_architect');
   const [vouchXp, setVouchXp] = React.useState('9120');
   const [vouchRelationship, setVouchRelationship] = React.useState<'independent' | 'close_ring'>(
@@ -62,10 +119,56 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
   const [arbitratingId, setArbitratingId] = React.useState<string | null>(null);
   const [arbitrationError, setArbitrationError] = React.useState<string | null>(null);
 
-  const vouchUrl = `https://haloreserve.app/vouch/${state.handle}`;
+  // Calibrated Decisions API Trust Judge state
+  const [decisionInput, setDecisionInput] = React.useState(
+    'Worked with @swervegod on a 90-day logistics software contract. Delivered all milestones early, settled $1,450 escrow cleanly with zero disputes.',
+  );
+  const [decisionEvalType, setDecisionEvalType] = React.useState<'social_vouch' | 'dispute'>(
+    'social_vouch',
+  );
+  const [decisionLoading, setDecisionLoading] = React.useState(false);
+  const [decisionError, setDecisionError] = React.useState<string | null>(null);
+  const [decisionResult, setDecisionResult] = React.useState<DecisionResult | null>(null);
 
+  // Semantic Peer & Deal Smart Matcher (gemini-embedding-2)
+  const [matchQuery, setMatchQuery] = React.useState(
+    'High-XP reliable Amazon Flex or eBay seller with verified collateral looking for a 90-day loan',
+  );
+  const [matchLoading, setMatchLoading] = React.useState(false);
+  const [matchError, setMatchError] = React.useState<string | null>(null);
+  const [matchResults, setMatchResults] = React.useState<SemanticMatch[]>([]);
+
+  const vouchUrl = `https://haloreserve.app/vouch/${state.handle}`;
   const positiveEvents = state.peerEvents.filter((e) => e.delta === 1);
   const negativeEvents = state.peerEvents.filter((e) => e.delta === -1);
+
+  const socialMetrics = React.useMemo(
+    () => computeSocialPlatformMetrics(state.socialAccounts, state.telemetry.graphCentrality),
+    [state.socialAccounts, state.telemetry.graphCentrality],
+  );
+
+  const simulation = React.useMemo(
+    () =>
+      simulateSocialScoreProjection({
+        currentBreakdown: breakdown,
+        socialAccounts: state.socialAccounts,
+        baseGraphCentrality: state.telemetry.graphCentrality,
+        extraPlatforms: simExtraPlatforms,
+        extraFollowers: simExtraFollowers,
+        extraIndependentVouches: simExtraIndVouches,
+        extraCloseCircleVouches: 0,
+        clearActiveStrikes: simClearStrikes,
+      }),
+    [
+      breakdown,
+      state.socialAccounts,
+      state.telemetry.graphCentrality,
+      simExtraPlatforms,
+      simExtraFollowers,
+      simExtraIndVouches,
+      simClearStrikes,
+    ],
+  );
 
   const previewIssuerNeighbors =
     vouchRelationship === 'independent'
@@ -83,6 +186,41 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
     navigator.clipboard?.writeText(vouchUrl).catch(() => undefined);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const handleAuditSocialAccount = async (account: SocialPlatformAccount) => {
+    setAuditingAccountId(account.id);
+    setSocialAuditNote(null);
+    try {
+      const resp = await fetch('/api/ai/decide', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          evalType: 'social_vouch',
+          inputText: `Social Account Audit: Platform=${account.platform}, Handle=${account.username}, Followers=${account.followers}, EngagementRate=${account.engagementRatePct}%, AccountAge=${account.accountAgeYears} years, VerifiedBadge=${account.verifiedBadge ? 'Yes' : 'No'}. Evaluate human authenticity and bot risk.`,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || `Decisions API returned ${resp.status}`);
+      }
+      const probPct = data.isAuthentic
+        ? Math.round(data.isAuthentic.probability * 100)
+        : account.humanAuthenticityPct;
+      onUpdateSocialAccount(account.id, {
+        humanAuthenticityPct: Math.max(50, Math.min(99, probPct)),
+        lastAuditedIso: new Date().toISOString(),
+      });
+      setSocialAuditNote(
+        `${account.platform} (${account.username}) calibrated by gemini-decision-1: ${probPct}% human authenticity · Routing: ${data.routing?.choice?.replace(/_/g, ' ') || 'verified'}.`,
+      );
+    } catch (err) {
+      setSocialAuditNote(
+        err instanceof Error ? err.message : 'Unable to reach Decisions API right now.',
+      );
+    } finally {
+      setAuditingAccountId(null);
+    }
   };
 
   const handleRecordVouch = (e: React.FormEvent) => {
@@ -191,62 +329,378 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
     }
   };
 
+  const handleRunDecisionJudge = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDecisionLoading(true);
+    setDecisionError(null);
+    try {
+      const resp = await fetch('/api/ai/decide', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          inputText: decisionInput,
+          evalType: decisionEvalType,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || `Decisions API returned ${resp.status}`);
+      }
+      setDecisionResult(data);
+    } catch (err) {
+      setDecisionError(err instanceof Error ? err.message : 'Decisions API call failed.');
+    } finally {
+      setDecisionLoading(false);
+    }
+  };
+
+  const handleRunSmartMatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMatchLoading(true);
+    setMatchError(null);
+    try {
+      const candidates = [
+        ...state.p2pLoans.map((l) => ({
+          id: l.loanId,
+          title: `${l.borrowerHandle} · ${(l.aprBps / 100).toFixed(2)}% APR P2P Loan`,
+          text: `${l.borrowerXp} XP. ${l.borrowerBadges.join(', ')}. Repayment: ${l.repaymentSource}. Solvency coverage ${l.solvencyCoveragePct}%.`,
+          meta: `${l.borrowerXp.toLocaleString()} XP · ${l.status}`,
+        })),
+        ...state.peerEvents
+          .filter((ev) => ev.delta === 1)
+          .map((ev) => ({
+            id: ev.eventId,
+            title: `${ev.counterpartyHandle} · Verified Peer Vouch`,
+            text: `${ev.counterpartyXp} XP. "${ev.statement}"`,
+            meta: `${ev.counterpartyXp.toLocaleString()} XP · +1 Vouch`,
+          })),
+        ...state.escrows.map((es) => ({
+          id: es.escrowId,
+          title: `${es.counterpartyHandle} · ${es.title}`,
+          text: `Escrow counterparty with ${es.counterpartyXp} XP, release oracle ${es.releaseOracle}, status ${es.status}.`,
+          meta: `${es.counterpartyXp.toLocaleString()} XP · Escrow`,
+        })),
+      ];
+
+      const resp = await fetch('/api/ai/embed-match', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: matchQuery, candidates }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) {
+        throw new Error(data.error || `Semantic Matcher returned ${resp.status}`);
+      }
+      setMatchResults(Array.isArray(data.matches) ? data.matches.slice(0, 6) : []);
+    } catch (err) {
+      setMatchError(err instanceof Error ? err.message : 'Semantic matching failed.');
+    } finally {
+      setMatchLoading(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      {/* Two-Tab Segmented Control */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div
-          role="tablist"
-          aria-label="Vouches and Disputes Mode"
-          className="inline-flex items-center gap-1 p-1 rounded-full bg-[#0E1117] border border-[#222938]"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'vouch'}
-            onClick={() => setActiveTab('vouch')}
-            className={`min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${
-              activeTab === 'vouch'
-                ? 'bg-[#22C55E] text-[#05070B]'
-                : 'text-[#8B95A7] hover:text-white'
-            }`}
-          >
-            Friend Vouches (+1 XP) · {positiveEvents.length}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'disputes'}
-            onClick={() => setActiveTab('disputes')}
-            className={`min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${
-              activeTab === 'disputes'
-                ? 'bg-[#F43F5E] text-white'
-                : 'text-[#8B95A7] hover:text-white'
-            }`}
-          >
-            Disputes (-1 XP) · {negativeEvents.length}
-          </button>
+      {/* Social Score Live Hero Strip */}
+      <section className="rounded-[24px] bg-[#0E1117] border border-[#222938] p-5 grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div>
+          <div className="text-[11px] text-[#8B95A7]">Total Social & Trust XP</div>
+          <div className="font-mono text-2xl font-bold text-white tabular-nums-strict mt-0.5">
+            {breakdown.finalXp.toLocaleString()}{' '}
+            <span className="text-xs font-normal text-[#E5C07B]">/ 10,000</span>
+          </div>
+          <div className="text-[11px] text-[#38BDF8] font-semibold mt-0.5">{breakdown.tierName}</div>
         </div>
 
-        <div className="text-xs font-mono text-[#8B95A7] tabular-nums-strict">
-          Net Community Boost:{' '}
-          <span
-            className={
-              breakdown.peerModifier >= 0
-                ? 'text-[#22C55E] font-semibold'
-                : 'text-[#F43F5E] font-semibold'
-            }
+        <div>
+          <div className="text-[11px] text-[#8B95A7]">Social Reach Pillar</div>
+          <div className="font-mono text-2xl font-bold text-white tabular-nums-strict mt-0.5">
+            {breakdown.socialReachPts}{' '}
+            <span className="text-xs font-normal text-[#8B95A7]">/ 1,000</span>
+          </div>
+          <div className="text-[11px] text-[#22C55E] mt-0.5">
+            {socialMetrics.connectedCount}/{state.socialAccounts.length} networks linked
+          </div>
+        </div>
+
+        <div>
+          <div className="text-[11px] text-[#8B95A7]">Bot-Filtered Authenticity</div>
+          <div className="font-mono text-2xl font-bold text-white tabular-nums-strict mt-0.5">
+            {Math.round(socialMetrics.weightedAuthenticity * 100)}%
+          </div>
+          <div className="text-[11px] text-[#8B95A7] mt-0.5">
+            {socialMetrics.totalFollowers.toLocaleString()} verified audience
+          </div>
+        </div>
+
+        <div>
+          <div className="text-[11px] text-[#8B95A7]">Net Community Boost</div>
+          <div
+            className={`font-mono text-2xl font-bold tabular-nums-strict mt-0.5 ${
+              breakdown.peerModifier >= 0 ? 'text-[#22C55E]' : 'text-[#F43F5E]'
+            }`}
           >
             {breakdown.peerModifier >= 0 ? `+${breakdown.peerModifier}` : breakdown.peerModifier} XP
-          </span>{' '}
-          (±500 cap)
+          </div>
+          <div className="text-[11px] text-[#8B95A7] mt-0.5">
+            {positiveEvents.length} vouches · {negativeEvents.length} disputes (±500 cap)
+          </div>
         </div>
+      </section>
+
+      {/* Four-Tab Segmented Control */}
+      <div
+        role="tablist"
+        aria-label="Social Score Command Center Tabs"
+        className="inline-flex flex-wrap items-center gap-1 p-1.5 sm:p-1 rounded-2xl sm:rounded-full bg-[#0E1117] border border-[#222938]"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'social'}
+          onClick={() => setActiveTab('social')}
+          className={`min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${
+            activeTab === 'social' ? 'bg-[#0052FF] text-white' : 'text-[#8B95A7] hover:text-white'
+          }`}
+        >
+          Social Accounts & Simulator
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'vouch'}
+          onClick={() => setActiveTab('vouch')}
+          className={`min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${
+            activeTab === 'vouch'
+              ? 'bg-[#22C55E] text-[#05070B]'
+              : 'text-[#8B95A7] hover:text-white'
+          }`}
+        >
+          Vouches (+1 XP) · {positiveEvents.length}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'disputes'}
+          onClick={() => setActiveTab('disputes')}
+          className={`min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${
+            activeTab === 'disputes' ? 'bg-[#F43F5E] text-white' : 'text-[#8B95A7] hover:text-white'
+          }`}
+        >
+          Disputes (-1 XP) · {negativeEvents.length}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'intel'}
+          onClick={() => setActiveTab('intel')}
+          className={`min-h-[40px] px-4 py-2 rounded-full text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors ${
+            activeTab === 'intel' ? 'bg-[#0052FF] text-white' : 'text-[#8B95A7] hover:text-white'
+          }`}
+        >
+          AI Trust Judge & Smart Match
+        </button>
       </div>
 
-      {/* TAB A: VOUCH (+1 XP) */}
+      {/* TAB 1: CONNECTED SOCIAL ACCOUNTS & WHAT-IF SIMULATOR */}
+      {activeTab === 'social' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Connected Social Accounts Manager */}
+          <section className="lg:col-span-7 rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-white">
+                  Connected Social Platforms
+                </h2>
+                <p className="text-xs text-[#8B95A7] mt-1">
+                  Link your real social profiles to prove cross-network identity and raise your Social Reach score up to 1,000 XP. Fake bots are automatically filtered out.
+                </p>
+              </div>
+              <Link2 className="w-5 h-5 text-[#38BDF8] shrink-0" />
+            </div>
+
+            {socialAuditNote && (
+              <div className="p-3.5 rounded-2xl bg-[#0052FF]/10 border border-[#0052FF]/30 text-xs text-white/90">
+                {socialAuditNote}
+              </div>
+            )}
+
+            <div className="space-y-3">
+              {state.socialAccounts.map((acct) => (
+                <div
+                  key={acct.id}
+                  className="p-4 rounded-2xl bg-[#05070B] border border-[#222938] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-bold text-white">{acct.platform}</span>
+                      <span className="text-xs font-mono text-[#8B95A7] truncate">
+                        {acct.username}
+                      </span>
+                      {acct.verifiedBadge && (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono text-[#8B95A7]">
+                      <span>{acct.followers.toLocaleString()} followers</span>
+                      <span>{acct.engagementRatePct}% engagement</span>
+                      <span className="text-[#22C55E]">
+                        {acct.humanAuthenticityPct}% human authenticity
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {acct.connected && (
+                      <button
+                        type="button"
+                        disabled={auditingAccountId === acct.id}
+                        onClick={() => handleAuditSocialAccount(acct)}
+                        className="min-h-[38px] px-3 py-1.5 rounded-full bg-[#161B26] hover:bg-[#222938] text-[11px] font-semibold text-[#38BDF8] inline-flex items-center gap-1.5"
+                      >
+                        {auditingAccountId === acct.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Scale className="w-3 h-3" />
+                        )}
+                        AI Bot Check
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onToggleSocialAccount(acct.id)}
+                      className={`min-h-[38px] px-4 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                        acct.connected
+                          ? 'bg-[#22C55E]/15 border border-[#22C55E]/40 text-[#22C55E] hover:bg-[#22C55E]/25'
+                          : 'bg-[#0052FF] hover:bg-[#1A66FF] text-white'
+                      }`}
+                    >
+                      {acct.connected ? 'Connected' : `Connect ${acct.platform}`}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {/* Right: Interactive Social Score What-If Simulator */}
+          <section className="lg:col-span-5 rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="font-display text-lg font-bold text-white">
+                  Social Score What-If Simulator
+                </h3>
+                <p className="text-xs text-[#8B95A7] mt-1">
+                  See exactly how new platforms, followers, and independent vouches unlock Prime Sovereign status.
+                </p>
+              </div>
+              <Sliders className="w-5 h-5 text-[#E5C07B] shrink-0" />
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#05070B] border border-[#222938] flex items-center justify-between gap-4">
+              <div>
+                <div className="text-[11px] text-[#8B95A7]">Projected Halo XP</div>
+                <div className="font-mono text-3xl font-bold text-white tabular-nums-strict">
+                  {simulation.projectedFinalXp.toLocaleString()}
+                </div>
+                <div className="text-xs font-semibold text-[#E5C07B] mt-0.5">
+                  {simulation.projectedTier}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-[11px] text-[#8B95A7]">Simulated Gain</div>
+                <div className="font-mono text-xl font-bold text-[#22C55E] tabular-nums-strict">
+                  +{Math.max(0, simulation.deltaXp)} XP
+                </div>
+                <div className="text-[11px] font-mono text-[#8B95A7] mt-0.5">
+                  Social: {simulation.projectedSocialReachPts}/1,000
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4">
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs">
+                  <label htmlFor="sim-platforms" className="text-[#8B95A7]">
+                    Link Additional Social Networks
+                  </label>
+                  <span className="font-mono text-white">+{simExtraPlatforms} platforms</span>
+                </div>
+                <input
+                  id="sim-platforms"
+                  type="range"
+                  min={0}
+                  max={3}
+                  value={simExtraPlatforms}
+                  onChange={(e) => setSimExtraPlatforms(Number(e.target.value))}
+                  className="w-full accent-[#0052FF]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs">
+                  <label htmlFor="sim-followers" className="text-[#8B95A7]">
+                    Grow Authentic Human Audience
+                  </label>
+                  <span className="font-mono text-white">
+                    +{simExtraFollowers.toLocaleString()} followers
+                  </span>
+                </div>
+                <input
+                  id="sim-followers"
+                  type="range"
+                  min={0}
+                  max={25000}
+                  step={500}
+                  value={simExtraFollowers}
+                  onChange={(e) => setSimExtraFollowers(Number(e.target.value))}
+                  className="w-full accent-[#0052FF]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs">
+                  <label htmlFor="sim-vouches" className="text-[#8B95A7]">
+                    Add Independent Client Vouches (+1 XP)
+                  </label>
+                  <span className="font-mono text-white">+{simExtraIndVouches} vouches</span>
+                </div>
+                <input
+                  id="sim-vouches"
+                  type="range"
+                  min={0}
+                  max={10}
+                  value={simExtraIndVouches}
+                  onChange={(e) => setSimExtraIndVouches(Number(e.target.value))}
+                  className="w-full accent-[#22C55E]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs">
+                  <label htmlFor="sim-strikes" className="text-[#8B95A7]">
+                    Clear Unfair Disputes via Arbitration
+                  </label>
+                  <span className="font-mono text-white">{simClearStrikes} cleared</span>
+                </div>
+                <input
+                  id="sim-strikes"
+                  type="range"
+                  min={0}
+                  max={2}
+                  value={simClearStrikes}
+                  onChange={(e) => setSimClearStrikes(Number(e.target.value))}
+                  className="w-full accent-[#E5C07B]"
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: VOUCHES (+1 XP) */}
       {activeTab === 'vouch' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Viral Vouch Link + Verified Testimonials Feed */}
           <div className="lg:col-span-7 space-y-6">
             <section className="rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">
@@ -255,9 +709,7 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                     Get Friends & Clients to Vouch for You (+1 XP)
                   </h2>
                   <p className="text-xs text-[#8B95A7] mt-1">
-                    Send your link to people you’ve worked with or paid. Independent clients give
-                    full trust weight, while tight friend groups automatically scale down to stop
-                    fake farming.
+                    Send your link to people you’ve worked with or paid. Independent clients give full trust weight, while tight friend groups automatically scale down to stop fake farming.
                   </p>
                 </div>
                 <Share2 className="w-5 h-5 text-[#3B82F6] shrink-0" />
@@ -323,7 +775,6 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
             </section>
           </div>
 
-          {/* Right: Live Anti-Collusion Weight Simulator */}
           <section className="lg:col-span-5 rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-4">
             <div>
               <h3 className="font-display text-lg font-bold text-white">
@@ -429,18 +880,16 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
         </div>
       )}
 
-      {/* TAB B: FAIR DISPUTES (-1 XP) */}
+      {/* TAB 3: FAIR DISPUTES (-1 XP) */}
       {activeTab === 'disputes' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Active Strikes & Staked Arbitration Queue */}
           <section className="lg:col-span-7 rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-5">
             <div>
               <h2 className="font-display text-lg font-bold text-white">
                 Fair Disputes (-1 XP) · Receipt Required
               </h2>
               <p className="text-xs text-[#8B95A7] mt-1">
-                Random strangers can never troll your score. Every -1 XP report requires a real
-                transaction receipt, and false reports get fined 50 XP when challenged.
+                Random strangers can never troll your score. Every -1 XP report requires a real transaction receipt, and false reports get fined 50 XP when challenged.
               </p>
             </div>
 
@@ -498,7 +947,6 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                     </div>
                   )}
 
-                  {/* Challenge CTA for Received Verified Strike */}
                   {ev.direction === 'RECEIVED' && ev.arbitrationStatus === 'VERIFIED' && (
                     <div className="pt-1">
                       {challengingEventId === ev.eventId ? (
@@ -550,7 +998,6 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                     </div>
                   )}
 
-                  {/* Arbitration Resolution Controls for Challenged Strikes */}
                   {ev.arbitrationStatus === 'CHALLENGED' && (
                     <div className="flex flex-wrap items-center gap-2.5 pt-1">
                       <button
@@ -584,7 +1031,6 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
             </div>
           </section>
 
-          {/* Right: Receipt-Gated -1 XP Strike Filing Form */}
           <section className="lg:col-span-5 rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-4">
             <div>
               <h3 className="font-display text-lg font-bold text-white">
@@ -649,6 +1095,202 @@ export const PeerGraphView: React.FC<PeerGraphViewProps> = ({
                 Submit Receipt-Verified -1 XP Report
               </button>
             </form>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 4: CALIBRATED AI TRUST JUDGE (DECISIONS API) & SMART PEER MATCH (EMBEDDINGS) */}
+      {activeTab === 'intel' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Gemini Decisions API Calibrated Scorer */}
+          <section className="lg:col-span-6 rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-bold text-white">
+                  Calibrated Social Trust Judge
+                </h2>
+                <p className="text-xs text-[#8B95A7] mt-1">
+                  Powered by <span className="font-mono text-[#38BDF8]">gemini-decision-1</span> — returns calibrated yes/no authenticity probabilities, trust routing, and rubric scoring.
+                </p>
+              </div>
+              <Scale className="w-5 h-5 text-[#38BDF8] shrink-0" />
+            </div>
+
+            <form onSubmit={handleRunDecisionJudge} className="space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDecisionEvalType('social_vouch')}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold ${
+                    decisionEvalType === 'social_vouch'
+                      ? 'bg-[#0052FF]/20 border-[#0052FF] text-white'
+                      : 'bg-[#05070B] border-[#222938] text-[#8B95A7]'
+                  }`}
+                >
+                  Evaluate +1 Vouch / Social Bio
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDecisionEvalType('dispute')}
+                  className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold ${
+                    decisionEvalType === 'dispute'
+                      ? 'bg-[#F43F5E]/20 border-[#F43F5E] text-white'
+                      : 'bg-[#05070B] border-[#222938] text-[#8B95A7]'
+                  }`}
+                >
+                  Evaluate -1 Dispute Claim
+                </button>
+              </div>
+
+              <label htmlFor="decision-text-input" className="block text-xs text-[#8B95A7]">
+                Statement or Profile Telemetry to Score
+              </label>
+              <textarea
+                id="decision-text-input"
+                rows={3}
+                value={decisionInput}
+                onChange={(e) => setDecisionInput(e.target.value)}
+                className="w-full p-3.5 rounded-xl bg-[#05070B] border border-[#222938] text-xs text-white focus:outline-none focus:border-[#0052FF]"
+              />
+
+              {decisionError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-[#F43F5E]/10 border border-[#F43F5E]/30 text-xs text-[#F43F5E] flex items-start gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{decisionError}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={decisionLoading}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-full bg-[#0052FF] hover:bg-[#1A66FF] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+              >
+                {decisionLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Sparkles className="w-4 h-4" />
+                )}
+                {decisionLoading ? 'Running Calibrated Rubric...' : 'Score with Gemini Decision 1'}
+              </button>
+            </form>
+
+            {decisionResult && (
+              <div className="space-y-3 pt-3 border-t border-[#1B202C]">
+                <div className="grid grid-cols-2 gap-3">
+                  {decisionResult.isAuthentic && (
+                    <div className="p-3.5 rounded-2xl bg-[#05070B] border border-[#222938]">
+                      <div className="text-[11px] text-[#8B95A7]">Human Authenticity (noul)</div>
+                      <div className="font-mono text-xl font-bold text-[#22C55E] mt-0.5">
+                        {Math.round(decisionResult.isAuthentic.probability * 100)}%
+                      </div>
+                      <div className="text-[11px] font-mono text-[#8B95A7]">
+                        Confidence {Math.round(decisionResult.isAuthentic.confidence * 100)}%
+                      </div>
+                    </div>
+                  )}
+
+                  {decisionResult.credibility && (
+                    <div className="p-3.5 rounded-2xl bg-[#05070B] border border-[#222938]">
+                      <div className="text-[11px] text-[#8B95A7]">Credibility Rubric (score)</div>
+                      <div className="font-mono text-xl font-bold text-[#38BDF8] mt-0.5">
+                        {decisionResult.credibility.score.toFixed(2)} /{' '}
+                        {decisionResult.credibility.maxScore}
+                      </div>
+                      <div className="text-[11px] font-mono text-[#8B95A7]">
+                        {decisionResult.credibility.normalizedPct}% signal strength
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {decisionResult.routing && (
+                  <div className="p-3.5 rounded-2xl bg-[#05070B] border border-[#222938] space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-[#8B95A7]">Recommended Action (choice)</span>
+                      <span className="font-mono font-bold text-[#E5C07B] uppercase">
+                        {decisionResult.routing.choice.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono text-[#8B95A7]">
+                      Confidence: {Math.round(decisionResult.routing.confidence * 100)}%
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          {/* Right: Semantic Smart Peer & Loan Matcher (gemini-embedding-2) */}
+          <section className="lg:col-span-6 rounded-[24px] bg-[#0E1117] border border-[#222938] p-6 space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-bold text-white">
+                  Smart Semantic Peer & Deal Match
+                </h2>
+                <p className="text-xs text-[#8B95A7] mt-1">
+                  Powered by <span className="font-mono text-[#38BDF8]">gemini-embedding-2</span> — finds the closest verified borrowers, peers, and escrows by semantic meaning.
+                </p>
+              </div>
+              <Search className="w-5 h-5 text-[#E5C07B] shrink-0" />
+            </div>
+
+            <form onSubmit={handleRunSmartMatch} className="space-y-3">
+              <label htmlFor="semantic-match-query" className="block text-xs text-[#8B95A7]">
+                Describe the Peer, Borrower, or Partner You Want
+              </label>
+              <textarea
+                id="semantic-match-query"
+                rows={2}
+                value={matchQuery}
+                onChange={(e) => setMatchQuery(e.target.value)}
+                className="w-full p-3.5 rounded-xl bg-[#05070B] border border-[#222938] text-xs text-white focus:outline-none focus:border-[#0052FF]"
+              />
+
+              {matchError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-[#F43F5E]/10 border border-[#F43F5E]/30 text-xs text-[#F43F5E] flex items-start gap-2"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{matchError}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={matchLoading}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-full bg-white hover:bg-white/90 disabled:opacity-50 text-[#05070B] text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+              >
+                {matchLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Search className="w-4 h-4" />
+                )}
+                {matchLoading ? 'Embedding & Ranking Network...' : 'Find Best Semantic Matches'}
+              </button>
+            </form>
+
+            {matchResults.length > 0 && (
+              <div className="space-y-2.5 pt-2 border-t border-[#1B202C]">
+                {matchResults.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3.5 rounded-2xl bg-[#05070B] border border-[#222938] space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-white">{item.title}</span>
+                      <span className="font-mono text-xs font-bold text-[#22C55E] shrink-0">
+                        {item.matchPct}% match
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#8B95A7] leading-relaxed">{item.text}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
         </div>
       )}

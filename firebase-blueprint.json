@@ -1,0 +1,480 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Owner-isolated Halo Reserve user profile and preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 36,
+          "pattern": "^@[a-zA-Z0-9_\\-]+$",
+          "description": "Public Halo Reserve @handle."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "User display name."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160,
+          "description": "Private owner email (strictly owner-readable only)."
+        },
+        "xpScore": {
+          "type": "number",
+          "description": "Computed 1-10,000 Halo XP Trust Score."
+        },
+        "activeThemeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Active app visual theme identifier."
+        },
+        "layoutDensity": {
+          "type": "string",
+          "enum": ["balanced", "minimal", "compact"],
+          "description": "Preferred UI layout density."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "handle",
+        "displayName",
+        "xpScore",
+        "activeThemeId",
+        "layoutDensity",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AccountLedgerSnapshot": {
+      "title": "AccountLedgerSnapshot",
+      "description": "Owner-private Halo Reserve financial telemetry and vault summary stored as native fields.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the account owner."
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 36,
+          "pattern": "^@[a-zA-Z0-9_\\-]+$",
+          "description": "User handle."
+        },
+        "liquidBalanceCents": {
+          "type": "number",
+          "description": "Liquid cash balance in USD cents."
+        },
+        "activeDebtCents": {
+          "type": "number",
+          "description": "Active P2P debt principal in USD cents."
+        },
+        "yieldPoolAllocatedCents": {
+          "type": "number",
+          "description": "Allocated yield pool deposit in USD cents."
+        },
+        "fboPayDistributionLocked": {
+          "type": "boolean",
+          "description": "Whether gig direct deposit is locked to Halo FBO."
+        },
+        "rtpCapableBank": {
+          "type": "boolean",
+          "description": "Whether linked bank supports instant RTP/FedNow."
+        },
+        "slashedBondsXp": {
+          "type": "number",
+          "description": "Total slashed arbitration bond XP."
+        },
+        "xpScore": {
+          "type": "number",
+          "description": "Latest deterministic 1-10,000 XP score."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest sync."
+        }
+      },
+      "required": [
+        "ownerId",
+        "handle",
+        "liquidBalanceCents",
+        "activeDebtCents",
+        "yieldPoolAllocatedCents",
+        "fboPayDistributionLocked",
+        "rtpCapableBank",
+        "slashedBondsXp",
+        "xpScore",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DesignTheme": {
+      "title": "DesignTheme",
+      "description": "Custom color scheme and layout preset inspired by Google Drive assets.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "accentHex": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "secondaryHex": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "canvasHex": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "surfaceHex": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "layoutDensity": {
+          "type": "string",
+          "enum": ["balanced", "minimal", "compact"]
+        },
+        "sourceFileName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "accentHex",
+        "secondaryHex",
+        "canvasHex",
+        "surfaceHex",
+        "layoutDensity",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BankFormLink": {
+      "title": "BankFormLink",
+      "description": "Linked Google Form powering Halo Reserve vouches, loan intake, or asset verification.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "formId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "workflowType": {
+          "type": "string",
+          "enum": ["XP_VOUCH", "LOAN_INTAKE", "ASSET_VERIFY", "DISPUTE_EVIDENCE"]
+        },
+        "responderUri": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "responseCount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "ARCHIVED"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "formId",
+        "title",
+        "workflowType",
+        "responderUri",
+        "responseCount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DriveVaultItem": {
+      "title": "DriveVaultItem",
+      "description": "Reference to a Google Drive file picked via Google Picker for design inspiration or credential backing.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "driveFileId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "webViewLink": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "category": {
+          "type": "string",
+          "enum": ["DESIGN_MOODBOARD", "CREDENTIAL_DOC", "ASSET_PROOF", "BANK_EXPORT"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "driveFileId",
+        "name",
+        "mimeType",
+        "category",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SocialProfileLink": {
+      "title": "SocialProfileLink",
+      "description": "Connected social platform account used for Halo Social Score authenticity and reach scoring.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "platform": {
+          "type": "string",
+          "enum": ["X", "LinkedIn", "GitHub", "YouTube", "Instagram", "TikTok"]
+        },
+        "username": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "followers": {
+          "type": "number"
+        },
+        "authenticityPct": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "platform",
+        "username",
+        "connected",
+        "followers",
+        "authenticityPct",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LegalAgreementRecord": {
+      "title": "LegalAgreementRecord",
+      "description": "Immutable E-SIGN Act cryptographically signed legal agreement and regulatory disclosure record.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "agreementId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "ESIGN_CONSENT",
+            "TILA_PROMISSORY_NOTE",
+            "EWA_NON_RECOURSE",
+            "REG_E_REMITTANCE",
+            "ESCROW_CONTRACT",
+            "FCRA_DISPUTE"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "jurisdictionState": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$"
+        },
+        "documentHash": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 128
+        },
+        "pqcSignaturePreview": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "agreementId",
+        "category",
+        "title",
+        "jurisdictionState",
+        "documentHash",
+        "pqcSignaturePreview",
+        "summary",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-private Halo Reserve profile and UI preferences."
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": { "$ref": "#/entities/AccountLedgerSnapshot" },
+      "description": "Owner-private synced Halo Reserve balances and XP telemetry."
+    },
+    "/users/{userId}/designThemes/{themeId}": {
+      "schema": { "$ref": "#/entities/DesignTheme" },
+      "description": "Owner-private saved color schemes and layout presets from Drive."
+    },
+    "/users/{userId}/bankForms/{formDocId}": {
+      "schema": { "$ref": "#/entities/BankFormLink" },
+      "description": "Owner-private Google Forms linked to Halo Reserve banking workflows."
+    },
+    "/users/{userId}/driveVaultItems/{itemId}": {
+      "schema": { "$ref": "#/entities/DriveVaultItem" },
+      "description": "Owner-private Google Drive files selected via Google Picker."
+    },
+    "/users/{userId}/socialProfiles/{profileId}": {
+      "schema": { "$ref": "#/entities/SocialProfileLink" },
+      "description": "Owner-private linked social platforms and verified authenticity telemetry."
+    },
+    "/users/{userId}/legalAgreements/{agreementId}": {
+      "schema": { "$ref": "#/entities/LegalAgreementRecord" },
+      "description": "Owner-private immutable E-SIGN legal agreements and regulatory receipts."
+    }
+  }
+}

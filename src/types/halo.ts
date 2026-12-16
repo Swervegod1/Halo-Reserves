@@ -1,4 +1,67 @@
-export type WorkspaceTab = 'home' | 'vault' | 'gig' | 'credit' | 'graph' | 'blueprint';
+export type WorkspaceTab =
+  | 'home'
+  | 'vault'
+  | 'gig'
+  | 'credit'
+  | 'graph'
+  | 'legal'
+  | 'studio'
+  | 'ai'
+  | 'blueprint';
+
+export type SocialPlatformName =
+  | 'X'
+  | 'LinkedIn'
+  | 'GitHub'
+  | 'YouTube'
+  | 'Instagram'
+  | 'TikTok';
+
+export interface SocialPlatformAccount {
+  id: string;
+  platform: SocialPlatformName;
+  username: string;
+  connected: boolean;
+  followers: number;
+  engagementRatePct: number;
+  humanAuthenticityPct: number; // 0-100 bot-filtered authenticity
+  accountAgeYears: number;
+  verifiedBadge: boolean;
+  lastAuditedIso: string;
+}
+
+export interface AppThemePreset {
+  id: string;
+  name: string;
+  accentHex: string;
+  secondaryHex: string;
+  canvasHex: string;
+  surfaceHex: string;
+  layoutDensity: 'balanced' | 'minimal' | 'compact';
+  sourceFileName?: string;
+  notes?: string;
+}
+
+export interface BankFormRecord {
+  id: string;
+  formId: string;
+  title: string;
+  workflowType: 'XP_VOUCH' | 'LOAN_INTAKE' | 'ASSET_VERIFY' | 'DISPUTE_EVIDENCE';
+  responderUri: string;
+  responseCount: number;
+  status: 'ACTIVE' | 'ARCHIVED';
+  createdAtIso: string;
+}
+
+export interface DriveVaultRecord {
+  id: string;
+  driveFileId: string;
+  name: string;
+  mimeType: string;
+  webViewLink?: string;
+  category: 'DESIGN_MOODBOARD' | 'CREDENTIAL_DOC' | 'ASSET_PROOF' | 'BANK_EXPORT';
+  createdAtIso: string;
+}
 
 export type AssetClass =
   | 'REAL_ESTATE'
@@ -109,7 +172,7 @@ export interface EscrowContract {
   role: 'BUYER' | 'SELLER';
   amountCents: number;
   releaseOracle: 'DUAL_SIGN' | 'CARRIER_API' | 'AI_ARBITER';
-  status: 'FUNDED' | 'RELEASED' | 'DISPUTED';
+  status: 'FUNDED' | 'RELEASED' | 'DISPUTED' | 'REFUNDED';
   interactionReceiptId: string;
   createdAtIso: string;
 }
@@ -164,6 +227,51 @@ export interface FxTransferRecord {
   settlementMs: number;
   receiptId: string;
   createdAtIso: string;
+  status?: 'SETTLED' | 'CANCELLED_REG_E';
+  screeningRef?: string;
+}
+
+export interface LegalComplianceProfile {
+  kycStatus: 'UNVERIFIED' | 'VERIFIED';
+  legalFullName: string;
+  dateOfBirthIso: string;
+  residenceState: string;
+  maskedSsn: string;
+  isActiveDutyMilitary: boolean;
+  esignConsentedAtIso: string | null;
+  termsAcceptedAtIso: string | null;
+  privacyAcknowledgedAtIso: string | null;
+  marketingOptOut: boolean;
+  dataSharingOptOut: boolean;
+}
+
+export interface FcraDisputeRecord {
+  caseId: string;
+  category: 'CREDENTIAL' | 'PAYMENT_HISTORY' | 'SOCIAL_SCORE' | 'PEER_EVENT';
+  description: string;
+  status: 'INVESTIGATING' | 'RESOLVED';
+  filedAtIso: string;
+  statutoryDeadlineIso: string;
+}
+
+export interface LegalAgreementRecord {
+  agreementId: string;
+  category:
+    | 'ESIGN_CONSENT'
+    | 'TILA_PROMISSORY_NOTE'
+    | 'EWA_NON_RECOURSE'
+    | 'REG_E_REMITTANCE'
+    | 'ESCROW_CONTRACT'
+    | 'FCRA_DISPUTE';
+  title: string;
+  signerName: string;
+  signerHandle: string;
+  jurisdictionState: string;
+  summary: string;
+  bodyText: string;
+  documentHash: string;
+  pqcSignaturePreview: string;
+  signedAtIso: string;
 }
 
 export interface ZkSolvencyProof {
@@ -188,6 +296,7 @@ export interface HaloAppState {
   rtpCapableBank: boolean;
   destinationBankLabel: string;
   telemetry: XpTelemetry;
+  socialAccounts: SocialPlatformAccount[];
   credentials: VerifiedCredential[];
   gigStreams: GigPlatformStream[];
   advances: InstantAdvanceRecord[];
@@ -201,4 +310,9 @@ export interface HaloAppState {
   agenticWallet: AgenticSubWallet;
   fxHistory: FxTransferRecord[];
   solvencyProofs: ZkSolvencyProof[];
+  activeThemeId: string;
+  layoutDensity: 'balanced' | 'minimal' | 'compact';
+  compliance: LegalComplianceProfile;
+  legalAgreements: LegalAgreementRecord[];
+  fcraDisputes: FcraDisputeRecord[];
 }

@@ -7,8 +7,14 @@ import {
   Link2,
   Zap,
 } from 'lucide-react';
-import type { HaloAppState, InstantAdvanceRecord, XpBreakdown } from '../types/halo';
+import type {
+  HaloAppState,
+  InstantAdvanceRecord,
+  LegalAgreementRecord,
+  XpBreakdown,
+} from '../types/halo';
 import { evaluateInstantAdvance, formatUsd } from '../engine/haloEngine';
+import { createSignedLegalAgreement } from '../engine/complianceEngine';
 
 interface GigPayViewProps {
   state: HaloAppState;
@@ -17,6 +23,8 @@ interface GigPayViewProps {
   onToggleRtpRail: () => void;
   onTogglePlatformConnection: (platformId: string) => void;
   onExecuteAdvance: (record: InstantAdvanceRecord) => void;
+  onSettleAndSyncNextShift: () => void;
+  onAddLegalAgreement: (agreement: LegalAgreementRecord) => void;
 }
 
 export const GigPayView: React.FC<GigPayViewProps> = ({
@@ -26,6 +34,8 @@ export const GigPayView: React.FC<GigPayViewProps> = ({
   onToggleRtpRail,
   onTogglePlatformConnection,
   onExecuteAdvance,
+  onSettleAndSyncNextShift,
+  onAddLegalAgreement,
 }) => {
   const baselineEval = evaluateInstantAdvance({
     xpScore: breakdown.finalXp,
@@ -75,6 +85,20 @@ export const GigPayView: React.FC<GigPayViewProps> = ({
         state.gigStreams.find((s) => s.connected)?.nextPlatformPayoutIso ?? '2026-12-08T14:00:00Z',
     };
     onExecuteAdvance(record);
+    const ewaAgreement = createSignedLegalAgreement({
+      category: 'EWA_NON_RECOURSE',
+      title: `Non-Recourse Earned Wage Access Receipt (${record.advanceId})`,
+      signerName: state.compliance.legalFullName,
+      signerHandle: state.handle,
+      jurisdictionState: state.compliance.residenceState,
+      summary: `Disbursed ${formatUsd(record.amountCents)} at $0.00 fee (0% APR) via ${record.railUsed}. Strictly non-recourse.`,
+      clauses: [
+        `CFPB Earned Wage Access Safe Harbor: Disbursed ${formatUsd(record.amountCents)} | Mandatory Fee: $0.00 | APR: 0.00% | Rail: ${record.railUsed}.`,
+        'Strictly Non-Recourse: Halo Reserve waives any right to pursue debt collection, credit bureau negative reporting, or legal suit if the linked gig platform batch falls short.',
+        'Voluntary & Revocable: User may unlink direct deposit routing at any time with zero penalty.',
+      ],
+    });
+    onAddLegalAgreement(ewaAgreement);
     setLatestReceipt(record);
     setSlideProgress(0);
   };
@@ -255,13 +279,25 @@ export const GigPayView: React.FC<GigPayViewProps> = ({
           {liveDecision.declineReason === 'BATCH_ALREADY_ADVANCED' && (
             <div
               role="status"
-              className="p-4 rounded-2xl bg-[#22C55E]/10 border border-[#22C55E]/30 flex items-start gap-2.5 text-xs text-[#22C55E]"
+              className="p-4 rounded-2xl bg-[#22C55E]/10 border border-[#22C55E]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#22C55E]"
             >
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>
-                You already cashed out this shift batch for $0.00! Once your gig apps settle, your
-                next earnings unlock automatically.
-              </span>
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  You already cashed out this shift batch for $0.00! Settle this batch to simulate
+                  platform deposit and unlock your next shift earnings.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onSettleAndSyncNextShift();
+                  setLatestReceipt(null);
+                }}
+                className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#22C55E] text-[#05070B] font-bold whitespace-nowrap shrink-0"
+              >
+                Settle Batch & Sync Next Shift
+              </button>
             </div>
           )}
 
@@ -330,6 +366,12 @@ export const GigPayView: React.FC<GigPayViewProps> = ({
                 }`}
               >
                 {state.rtpCapableBank ? 'Instant (~8 sec)' : 'Same-Day ACH'}
+              </span>
+            </div>
+            <div className="px-4 py-3 flex items-center justify-between">
+              <span className="text-[#8B95A7]">Legal Structure (CFPB EWA)</span>
+              <span className="text-xs font-semibold text-[#38BDF8]">
+                0% APR · Strictly Non-Recourse
               </span>
             </div>
           </div>

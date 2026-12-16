@@ -12,10 +12,16 @@ import type {
   CurrencyCode,
   FxTransferRecord,
   HaloAppState,
+  LegalAgreementRecord,
   XpBreakdown,
   ZkSolvencyProof,
 } from '../types/halo';
 import { evaluateZkSolvency, formatUsd, quoteAtomicFx } from '../engine/haloEngine';
+import {
+  createSignedLegalAgreement,
+  isWithinRegECancelWindow,
+  runComplianceScreening,
+} from '../engine/complianceEngine';
 import {
   decryptVaultState,
   encryptVaultState,
@@ -27,7 +33,10 @@ interface HiddenVaultViewProps {
   state: HaloAppState;
   breakdown: XpBreakdown;
   onSendGlobalFx: (record: FxTransferRecord, debitUsdCents: number) => void;
+  onCancelFxTransfer: (transferId: string) => void;
+  onDepositVaultFunds: (amountCents: number) => void;
   onMintSolvencyProof: (proof: ZkSolvencyProof) => void;
+  onAddLegalAgreement: (agreement: LegalAgreementRecord) => void;
 }
 
 const CURRENCIES: CurrencyCode[] = ['HQC', 'USD', 'EUR', 'GBP', 'JPY', 'MXN', 'USDC'];
@@ -103,7 +112,10 @@ export const HiddenVaultView: React.FC<HiddenVaultViewProps> = ({
   state,
   breakdown,
   onSendGlobalFx,
+  onCancelFxTransfer,
+  onDepositVaultFunds,
   onMintSolvencyProof,
+  onAddLegalAgreement,
 }) => {
   const [decryptedPayload, setDecryptedPayload] = React.useState<HiddenVaultPayload | null>(null);
   const [isDecrypting, setIsDecrypting] = React.useState(false);
@@ -182,8 +194,15 @@ export const HiddenVaultView: React.FC<HiddenVaultViewProps> = ({
 
   const parsedFxAmount = Number.parseFloat(fxAmountStr) || 0;
   const fxQuote = quoteAtomicFx(sourceCurrency, targetCurrency, parsedFxAmount);
+  const liveScreening = runComplianceScreening({
+    counterpartyHandle: recipientHandle,
+    amountUsd: parsedFxAmount,
+    sourceCurrency,
+    targetCurrency,
+    kycVerified: state.compliance.kycStatus === 'VERIFIED',
+  });
 
-  const handleExecuteFx = (e: React.FormEvent) => {
+  const handleExecuteFx = async (e: React.FormEvent) => {
     e.preventDefault();
     setFxError(null);
     setFxNotice(null);
@@ -197,9 +216,43 @@ export const HiddenVaultView: React.FC<HiddenVaultViewProps> = ({
       setFxError('Enter a transfer amount greater than 0.');
       return;
     }
+
+    // Run both local deterministic screening and server-side compliance verification
+    if (!liveScreening.cleared) {
+      setFxError(liveScreening.flags[0] || 'Transfer blocked by BSA/AML & OFAC compliance rules.');
+      return;
+    }
+
+    let screeningRef = liveScreening.screeningRef;
+    try {
+      const resp = await fetch('/api/compliance/screen', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          counterpartyHandle: cleanedHandle,
+          amountUsd: parsedFxAmount,
+          sourceCurrency,
+          targetCurrency,
+          kycVerified: state.compliance.kycStatus === 'VERIFIED',
+        }),
+      });
+      if (resp.ok) {
+        const srv = await resp.json();
+        if (!srv.cleared) {
+          setFxError(srv.flags?.[0] || 'Server compliance screening blocked this transfer.');
+          return;
+        }
+        if (typeof srv.screeningRef === 'string') {
+          screeningRef = srv.screeningRef;
+        }
+      }
+    } catch {
+      // Deterministic client screening already cleared above
+    }
+
     const debitUsdCents = Math.round(parsedFxAmount * 100);
     if (debitUsdCents > state.liquidBalanceCents) {
-      setFxError('Transfer exceeds encrypted liquid vault balance.');
+      setFxError('Transfer exceeds encrypted liquid vault balance. Use "+ Add $1,000 Sandbox" above.');
       return;
     }
 
@@ -220,9 +273,26 @@ export const HiddenVaultView: React.FC<HiddenVaultViewProps> = ({
       settlementMs: fxQuote.estimatedSettlementMs,
       receiptId,
       createdAtIso: new Date().toISOString(),
+      status: 'SETTLED',
+      screeningRef,
     };
 
     onSendGlobalFx(record, debitUsdCents);
+    const agreement = createSignedLegalAgreement({
+      category: 'REG_E_REMITTANCE',
+      title: `CFPB Reg E Remittance Receipt (${record.transferId})`,
+      signerName: state.compliance.legalFullName,
+      signerHandle: state.handle,
+      jurisdictionState: state.compliance.residenceState,
+      summary: `Sent ${parsedFxAmount.toFixed(2)} ${sourceCurrency} → ${fxQuote.targetAmount.toLocaleString()} ${targetCurrency} to ${cleanedHandle} · Screening ${screeningRef}.`,
+      clauses: [
+        `CFPB Reg E Pre-Payment Disclosure (12 CFR § 1005.31): Transfer Amount ${parsedFxAmount.toFixed(2)} ${sourceCurrency} | Transfer Fee $0.00 | Spread ${fxQuote.spreadBps} bps | Exchange Rate 1 ${sourceCurrency} = ${fxQuote.effectiveRate} ${targetCurrency} | Recipient Gets ${fxQuote.targetAmount} ${targetCurrency}.`,
+        '30-Minute Statutory Cancellation Right: You have the right to cancel for a full refund within 30 minutes of payment if funds have not been picked up.',
+        `BSA/AML Screening Reference: ${screeningRef}${liveScreening.travelRuleRequired ? ' (FinCEN Travel Rule attached)' : ''}${liveScreening.ctrRequired ? ' (CTR queued)' : ''}.`,
+      ],
+    });
+    onAddLegalAgreement(agreement);
+
     if (decryptedPayload) {
       setDecryptedPayload({
         ...decryptedPayload,
@@ -230,7 +300,7 @@ export const HiddenVaultView: React.FC<HiddenVaultViewProps> = ({
       });
     }
     setFxNotice(
-      `Settled ${fxQuote.targetAmount.toLocaleString()} ${targetCurrency} to ${cleanedHandle} in ${fxQuote.estimatedSettlementMs}ms · Receipt ${receiptId}`,
+      `Settled ${fxQuote.targetAmount.toLocaleString()} ${targetCurrency} to ${cleanedHandle} (${screeningRef}). 30-min Reg E cancellation active · Receipt ${agreement.agreementId}.`,
     );
   };
 
@@ -277,26 +347,44 @@ export const HiddenVaultView: React.FC<HiddenVaultViewProps> = ({
               </p>
             </div>
 
-            {decryptedPayload ? (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={handleLockNow}
-                className="min-h-[42px] px-4 py-2 rounded-full bg-[#161B26] hover:bg-[#222938] text-xs font-semibold text-white inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+                onClick={() => {
+                  onDepositVaultFunds(100_000);
+                  if (decryptedPayload) {
+                    setDecryptedPayload({
+                      ...decryptedPayload,
+                      availableBalanceCents: state.liquidBalanceCents + 100_000,
+                    });
+                  }
+                  setFxNotice('Added +$1,000.00 simulated ACH deposit to your Private Vault.');
+                }}
+                className="min-h-[42px] px-4 py-2 rounded-full bg-[#161B26] hover:bg-[#222938] text-xs font-semibold text-white whitespace-nowrap transition-colors"
               >
-                <Lock className="w-3.5 h-3.5 text-[#E5C07B]" />
-                Hide Balances ({secondsRemaining}s)
+                + Add $1,000 Sandbox
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleBiometricDecrypt}
-                disabled={isDecrypting}
-                className="min-h-[44px] px-5 py-2.5 rounded-full bg-white hover:bg-white/90 disabled:opacity-60 text-[#05070B] text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors"
-              >
-                <Fingerprint className="w-4 h-4" />
-                {isDecrypting ? 'Unlocking Vault...' : 'Unlock Private Balance'}
-              </button>
-            )}
+              {decryptedPayload ? (
+                <button
+                  type="button"
+                  onClick={handleLockNow}
+                  className="min-h-[42px] px-4 py-2 rounded-full bg-[#161B26] hover:bg-[#222938] text-xs font-semibold text-white inline-flex items-center gap-2 whitespace-nowrap transition-colors"
+                >
+                  <Lock className="w-3.5 h-3.5 text-[#E5C07B]" />
+                  Hide Balances ({secondsRemaining}s)
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleBiometricDecrypt}
+                  disabled={isDecrypting}
+                  className="min-h-[44px] px-5 py-2.5 rounded-full bg-white hover:bg-white/90 disabled:opacity-60 text-[#05070B] text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap transition-colors"
+                >
+                  <Fingerprint className="w-4 h-4" />
+                  {isDecrypting ? 'Unlocking Vault...' : 'Unlock Private Balance'}
+                </button>
+              )}
+            </div>
           </div>
 
           {/* 3-Column Balance Readout (Masked by Default) */}
@@ -443,9 +531,25 @@ export const HiddenVaultView: React.FC<HiddenVaultViewProps> = ({
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-[#8B95A7]">
-                  <span>Speed & Protection</span>
-                  <span className="font-mono">
-                    ~{fxQuote.estimatedSettlementMs}ms · Quantum-Signed
+                  <span>CFPB Reg E Disclosure</span>
+                  <span className="font-mono text-[#38BDF8]">
+                    $0 Fee · 30-Min Statutory Cancel Right
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[#8B95A7]">
+                  <span>OFAC / FinCEN Screening</span>
+                  <span
+                    className={`font-mono font-semibold ${
+                      liveScreening.cleared ? 'text-[#22C55E]' : 'text-[#F43F5E]'
+                    }`}
+                  >
+                    {liveScreening.cleared
+                      ? liveScreening.ctrRequired
+                        ? 'CLEARED · CTR + Travel Rule'
+                        : liveScreening.travelRuleRequired
+                          ? 'CLEARED · Travel Rule Attached'
+                          : 'OFAC CLEARED'
+                      : 'BLOCKED'}
                   </span>
                 </div>
               </div>
@@ -482,23 +586,58 @@ export const HiddenVaultView: React.FC<HiddenVaultViewProps> = ({
             <div className="pt-4 border-t border-[#1B202C] space-y-2">
               <div className="text-xs font-medium text-[#8B95A7]">Recent Global Transfers</div>
               <div className="divide-y divide-[#1B202C]">
-                {state.fxHistory.slice(0, 3).map((tx) => (
-                  <div
-                    key={tx.transferId}
-                    className="py-2.5 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div className="min-w-0">
-                      <span className="font-mono font-medium text-white">{tx.recipientHandle}</span>
-                      <span className="text-[#8B95A7]">
-                        {' '}
-                        · {tx.settlementMs}ms · {tx.receiptId}
-                      </span>
+                {state.fxHistory.slice(0, 4).map((tx) => {
+                  const canCancelRegE =
+                    tx.status !== 'CANCELLED_REG_E' && isWithinRegECancelWindow(tx.createdAtIso);
+                  return (
+                    <div
+                      key={tx.transferId}
+                      className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-mono font-medium text-white">
+                          {tx.recipientHandle}
+                        </span>
+                        <span className="text-[#8B95A7]">
+                          {' '}
+                          · {tx.status === 'CANCELLED_REG_E' ? 'CANCELLED (Reg E Refunded)' : `${tx.settlementMs}ms`} · {tx.receiptId}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={`font-mono font-semibold tabular-nums-strict ${
+                            tx.status === 'CANCELLED_REG_E'
+                              ? 'text-[#8B95A7] line-through'
+                              : 'text-white'
+                          }`}
+                        >
+                          {tx.receivedAmount.toLocaleString()} {tx.targetCurrency}
+                        </span>
+                        {canCancelRegE && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onCancelFxTransfer(tx.transferId);
+                              if (decryptedPayload) {
+                                setDecryptedPayload({
+                                  ...decryptedPayload,
+                                  availableBalanceCents:
+                                    state.liquidBalanceCents + Math.round(tx.sentAmount * 100),
+                                });
+                              }
+                              setFxNotice(
+                                `Cancelled ${tx.transferId} under CFPB Reg E 30-min right. Refunded ${formatUsd(Math.round(tx.sentAmount * 100))} to your vault.`,
+                              );
+                            }}
+                            className="px-2.5 py-1 rounded-full bg-[#F59E0B]/15 border border-[#F59E0B]/30 text-[11px] font-semibold text-[#F59E0B] hover:bg-[#F59E0B]/25"
+                          >
+                            Cancel (Reg E 30m)
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <span className="font-mono font-semibold text-white tabular-nums-strict shrink-0">
-                      {tx.receivedAmount.toLocaleString()} {tx.targetCurrency}
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}

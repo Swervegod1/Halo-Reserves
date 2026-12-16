@@ -210,3 +210,61 @@ test('Hybrid Post-Quantum Vault (ML-KEM-1024 + X25519 + ML-DSA-87 + Ed25519) enc
   const tampered = new TextEncoder().encode('+1 XP tampered testimonial');
   assert.equal(verifyHybridPayload(tampered, sig, publicBundle), false);
 });
+
+import {
+  computeCosineSimilarity,
+  computeSocialPlatformMetrics,
+  simulateSocialScoreProjection,
+} from './haloEngine';
+
+test('Connected social platforms dynamically drive Social Reach XP and authenticity weighting', () => {
+  const seed = createInitialHaloState();
+  const baseMetrics = computeSocialPlatformMetrics(seed.socialAccounts, seed.telemetry.graphCentrality);
+  assert.equal(baseMetrics.connectedCount, 4);
+  assert.ok(baseMetrics.socialReachPts > 600 && baseMetrics.socialReachPts <= 1000);
+
+  // Connecting Instagram and TikTok should strictly increase socialReachPts
+  const allConnected = seed.socialAccounts.map((a) => ({ ...a, connected: true }));
+  const upgradedMetrics = computeSocialPlatformMetrics(allConnected, seed.telemetry.graphCentrality);
+  assert.equal(upgradedMetrics.connectedCount, 6);
+  assert.ok(upgradedMetrics.socialReachPts > baseMetrics.socialReachPts);
+
+  const emptyMetrics = computeSocialPlatformMetrics([], seed.telemetry.graphCentrality);
+  assert.equal(emptyMetrics.socialReachPts, 0);
+});
+
+test('Social Score What-If Simulator projects positive XP gain when adding platforms and independent vouches', () => {
+  const seed = createInitialHaloState();
+  const current = computeXpBreakdown({
+    credentials: seed.credentials,
+    telemetry: seed.telemetry,
+    socialAccounts: seed.socialAccounts,
+    rwaVaults: seed.rwaVaults,
+    activeDebtCents: seed.activeDebtCents,
+    peerEvents: seed.peerEvents,
+    slashedBondsXp: seed.slashedBondsXp,
+  });
+
+  const sim = simulateSocialScoreProjection({
+    currentBreakdown: current,
+    socialAccounts: seed.socialAccounts,
+    baseGraphCentrality: seed.telemetry.graphCentrality,
+    extraPlatforms: 2,
+    extraFollowers: 5000,
+    extraIndependentVouches: 2,
+    extraCloseCircleVouches: 0,
+    clearActiveStrikes: 1,
+  });
+
+  assert.ok(sim.projectedFinalXp > current.finalXp);
+  assert.ok(sim.deltaXp > 50);
+  assert.ok(sim.projectedSocialReachPts >= current.socialReachPts);
+});
+
+test('Cosine similarity accurately ranks identical, orthogonal, and opposite embedding vectors', () => {
+  assert.equal(computeCosineSimilarity([1, 0, 0], [1, 0, 0]), 1);
+  assert.equal(computeCosineSimilarity([1, 0, 0], [0, 1, 0]), 0);
+  assert.equal(computeCosineSimilarity([1, 0, 0], [-1, 0, 0]), -1);
+  assert.equal(computeCosineSimilarity([], []), 0);
+});
+

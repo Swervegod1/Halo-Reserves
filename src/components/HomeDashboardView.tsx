@@ -149,12 +149,12 @@ export const HomeDashboardView: React.FC<HomeDashboardViewProps> = ({
       onAction: () => onNavigate('credit'),
     },
     {
-      label: 'Friends & Clients',
+      label: 'Social Score & Vouches',
       score: Math.max(0, breakdown.socialReachPts + breakdown.peerModifier),
       max: 1500,
-      hint: `Social reach + ${breakdown.peerModifier >= 0 ? `+${breakdown.peerModifier}` : breakdown.peerModifier} XP peer vouches`,
+      hint: `${state.socialAccounts.filter((a) => a.connected).length}/${state.socialAccounts.length} social networks verified · ${breakdown.peerModifier >= 0 ? `+${breakdown.peerModifier}` : breakdown.peerModifier} XP vouches`,
       color: '#A78BFA',
-      actionLabel: 'Vouch',
+      actionLabel: 'Manage',
       onAction: () => onNavigate('graph'),
     },
   ];

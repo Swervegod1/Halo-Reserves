@@ -12,22 +12,30 @@ import type {
   AssetClass,
   EscrowContract,
   HaloAppState,
+  LegalAgreementRecord,
   P2PLoanItem,
   RwaVaultItem,
   XpBreakdown,
 } from '../types/halo';
 import { formatUsd } from '../engine/haloEngine';
+import { computeTilaDisclosure, createSignedLegalAgreement } from '../engine/complianceEngine';
 
 interface CreditRwaViewProps {
   state: HaloAppState;
   breakdown: XpBreakdown;
   onFundLoan: (loanId: string) => void;
+  onRepayLoan: (loanId: string) => void;
   onPostLoanRequest: (loan: P2PLoanItem) => void;
   onAllocateYieldPool: (amountCents: number) => void;
+  onWithdrawYieldPool: (amountCents: number) => void;
   onAddRwaVault: (vault: RwaVaultItem) => void;
+  onRemoveRwaVault: (vaultId: string) => void;
   onCreateEscrow: (escrow: EscrowContract) => void;
   onReleaseEscrow: (escrowId: string) => void;
+  onDisputeEscrow: (escrowId: string) => void;
+  onRefundEscrow: (escrowId: string) => void;
   onUpdateAgentWallet: (patch: Partial<HaloAppState['agenticWallet']>) => void;
+  onAddLegalAgreement: (agreement: LegalAgreementRecord) => void;
 }
 
 type CreditSubTab = 'p2p' | 'rwa' | 'escrow';
@@ -44,12 +52,18 @@ export const CreditRwaView: React.FC<CreditRwaViewProps> = ({
   state,
   breakdown,
   onFundLoan,
+  onRepayLoan,
   onPostLoanRequest,
   onAllocateYieldPool,
+  onWithdrawYieldPool,
   onAddRwaVault,
+  onRemoveRwaVault,
   onCreateEscrow,
   onReleaseEscrow,
+  onDisputeEscrow,
+  onRefundEscrow,
   onUpdateAgentWallet,
+  onAddLegalAgreement,
 }) => {
   const [subTab, setSubTab] = React.useState<CreditSubTab>('p2p');
   const [loanFilter, setLoanFilter] = React.useState<'ALL' | 'OPEN' | 'FRIENDS' | 'MY_PORTFOLIO'>(
@@ -82,12 +96,23 @@ export const CreditRwaView: React.FC<CreditRwaViewProps> = ({
     return true;
   });
 
+  const [agentTestNotice, setAgentTestNotice] = React.useState<string | null>(null);
+
+  const liveTila = computeTilaDisclosure({
+    principalCents: Math.round((Number.parseFloat(loanAmountUsd) || 0) * 100),
+    aprBps: Math.round((Number.parseFloat(loanAprPct) || 0) * 100),
+    termDays: Math.round(Number.parseInt(loanTermDays, 10) || 60),
+    stateCode: state.compliance.residenceState,
+    isFriendLoan: loanFriendOnly,
+    isActiveDutyMilitary: state.compliance.isActiveDutyMilitary,
+  });
+
   const handleSubmitLoanRequest = (e: React.FormEvent) => {
     e.preventDefault();
-    const principalCents = Math.round((Number.parseFloat(loanAmountUsd) || 0) * 100);
-    const aprBps = Math.round((Number.parseFloat(loanAprPct) || 0) * 100);
-    const termDays = Math.max(15, Math.round(Number.parseInt(loanTermDays, 10) || 60));
-    if (principalCents < 10_000) return;
+    if (!liveTila.compliant) return;
+    const principalCents = liveTila.amountFinancedCents;
+    const aprBps = Math.round(liveTila.requestedAprPct * 100);
+    const termDays = liveTila.termDays;
 
     const newLoan: P2PLoanItem = {
       loanId: `LOAN-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -96,23 +121,37 @@ export const CreditRwaView: React.FC<CreditRwaViewProps> = ({
       borrowerBadges: [
         `${breakdown.tierName}`,
         `${Math.round(breakdown.rwaEquityRatio * 100)}% ZK-RWA`,
-        'Argyle Verified',
+        `${liveTila.stateCode} TILA Verified`,
       ],
       lenderHandle: null,
       principalCents,
-      aprBps: loanFriendOnly ? Math.min(500, aprBps) : aprBps,
+      aprBps,
       termDays,
       solvencyCoveragePct: Math.max(150, Math.round(breakdown.rwaEquityRatio * 100)),
       repaymentSource: 'Auto-routed Halo Work-to-Wallet batch',
       isFriendLoan: loanFriendOnly,
       status: 'OPEN',
-      dueDateIso: new Date(Date.now() + termDays * 86400 * 1000).toISOString(),
+      dueDateIso: liveTila.dueDateIso,
     };
 
     onPostLoanRequest(newLoan);
+    const note = createSignedLegalAgreement({
+      category: 'TILA_PROMISSORY_NOTE',
+      title: `P2P Loan Request & TILA Disclosure (${newLoan.loanId})`,
+      signerName: state.compliance.legalFullName,
+      signerHandle: state.handle,
+      jurisdictionState: liveTila.stateCode,
+      summary: `${formatUsd(principalCents)} at ${liveTila.requestedAprPct.toFixed(2)}% APR (${termDays}d) · Total of Payments ${formatUsd(liveTila.totalOfPaymentsCents)}.`,
+      clauses: [
+        `TILA Disclosure: APR ${liveTila.requestedAprPct.toFixed(2)}% | Finance Charge ${formatUsd(liveTila.financeChargeCents)} | Amount Financed ${formatUsd(principalCents)} | Total of Payments ${formatUsd(liveTila.totalOfPaymentsCents)}.`,
+        `State Usury Compliance: Verified under ${liveTila.stateName} ceiling of ${liveTila.maxAllowedAprPct.toFixed(2)}% (${liveTila.statuteRef}).`,
+        'Prepayment Privilege: Borrower may prepay at any time with $0.00 penalty.',
+      ],
+    });
+    onAddLegalAgreement(note);
     setShowLoanForm(false);
     setStatusBanner(
-      `Posted ${formatUsd(principalCents)} loan request at ${(newLoan.aprBps / 100).toFixed(2)}% APR using zero-knowledge solvency proof.`,
+      `Posted compliant ${formatUsd(principalCents)} loan at ${liveTila.requestedAprPct.toFixed(2)}% APR (${liveTila.stateCode} cap verified) · Signed TILA Note ${note.agreementId}.`,
     );
   };
 
@@ -174,7 +213,7 @@ export const CreditRwaView: React.FC<CreditRwaViewProps> = ({
         <div
           role="tablist"
           aria-label="Borrow, Earn, and Backed Assets Workspaces"
-          className="inline-flex items-center gap-1 p-1 rounded-full bg-[#0E1117] border border-[#222938]"
+          className="inline-flex flex-wrap items-center gap-1 p-1 rounded-2xl sm:rounded-full bg-[#0E1117] border border-[#222938]"
         >
           {[
             { id: 'p2p' as const, label: 'Peer Loans & Yield' },
@@ -230,31 +269,43 @@ export const CreditRwaView: React.FC<CreditRwaViewProps> = ({
                 Auto-Earn Prime Pool · Top 8,500+ XP Members Only
               </div>
               <h2 className="font-display text-xl font-bold text-white">
-                Earn 10.4% Target APY Lending to Verified Workers & Friends
+                Target 10.4% Illustrative Return Lending to Verified Members
               </h2>
               <p className="text-xs text-[#8B95A7]">
-                Your active deposit:{' '}
+                Your active allocation:{' '}
                 <strong className="font-mono text-white">
                   {formatUsd(state.yieldPoolAllocatedCents)}
                 </strong>{' '}
-                · Automatic gig-paycheck repayment & asset protection built in
+                · Risk Notice: P2P lending is not FDIC insured and involves risk of principal loss.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <button
                 type="button"
+                disabled={state.liquidBalanceCents < 50_000}
                 onClick={() => {
                   onAllocateYieldPool(50_000);
-                  setStatusBanner('Deposited +$500.00 into the Prime 8,500+ XP Auto-Earn Pool.');
+                  setStatusBanner('Allocated +$500.00 into the Prime 8,500+ XP P2P Credit Pool.');
                 }}
-                className="min-h-[46px] px-5 py-2.5 rounded-full bg-[#0052FF] hover:bg-[#1A66FF] text-white text-xs sm:text-sm font-bold whitespace-nowrap transition-colors shadow-[0_10px_28px_-10px_rgba(0,82,255,0.65)]"
+                className="min-h-[44px] px-4 py-2 rounded-full bg-[#0052FF] hover:bg-[#1A66FF] disabled:opacity-40 text-white text-xs font-bold whitespace-nowrap transition-colors"
               >
-                + Deposit $500 to Earn
+                + Deposit $500
+              </button>
+              <button
+                type="button"
+                disabled={state.yieldPoolAllocatedCents < 50_000}
+                onClick={() => {
+                  onWithdrawYieldPool(50_000);
+                  setStatusBanner('Withdrew $500.00 back to your liquid Private Vault.');
+                }}
+                className="min-h-[44px] px-4 py-2 rounded-full bg-[#161B26] hover:bg-[#222938] disabled:opacity-40 text-white text-xs font-semibold whitespace-nowrap transition-colors"
+              >
+                Withdraw $500
               </button>
               <button
                 type="button"
                 onClick={() => setShowLoanForm((v) => !v)}
-                className="min-h-[46px] px-5 py-2.5 rounded-full bg-white hover:bg-white/90 text-[#05070B] text-xs sm:text-sm font-bold whitespace-nowrap transition-colors"
+                className="min-h-[44px] px-4 py-2 rounded-full bg-white hover:bg-white/90 text-[#05070B] text-xs font-bold whitespace-nowrap transition-colors"
               >
                 {showLoanForm ? 'Close Form' : 'Request a Loan'}
               </button>
@@ -314,6 +365,48 @@ export const CreditRwaView: React.FC<CreditRwaViewProps> = ({
                   />
                 </div>
               </div>
+              {/* Live Federal TILA / Reg Z Truth-in-Lending Box */}
+              <div className="rounded-2xl bg-[#05070B] border border-[#222938] p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-white uppercase tracking-wide">
+                    Federal TILA / Reg Z Box · {liveTila.stateName} Cap ({liveTila.maxAllowedAprPct.toFixed(2)}%)
+                  </span>
+                  <span
+                    className={`font-mono font-bold ${
+                      liveTila.compliant ? 'text-[#22C55E]' : 'text-[#F43F5E]'
+                    }`}
+                  >
+                    {liveTila.compliant ? 'COMPLIANT' : 'EXCEEDS CAP'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+                  <div>
+                    <div className="text-[10px] text-[#8B95A7]">APR</div>
+                    <div className="font-bold text-white">{liveTila.requestedAprPct.toFixed(2)}%</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-[#8B95A7]">Finance Charge</div>
+                    <div className="font-bold text-[#E5C07B]">{formatUsd(liveTila.financeChargeCents)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-[#8B95A7]">Amount Financed</div>
+                    <div className="font-bold text-white">{formatUsd(liveTila.amountFinancedCents)}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-[#8B95A7]">Total of Payments</div>
+                    <div className="font-bold text-[#22C55E]">{formatUsd(liveTila.totalOfPaymentsCents)}</div>
+                  </div>
+                </div>
+                {!liveTila.compliant && (
+                  <div role="alert" className="text-xs text-[#F43F5E]">
+                    {liveTila.violations[0]}
+                  </div>
+                )}
+                {liveTila.irsAfrNotice && (
+                  <div className="text-xs text-[#F59E0B]">{liveTila.irsAfrNotice}</div>
+                )}
+              </div>
+
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <label className="inline-flex items-center gap-2 text-xs text-[#8B95A7] cursor-pointer">
                   <input
@@ -329,9 +422,10 @@ export const CreditRwaView: React.FC<CreditRwaViewProps> = ({
                 </label>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-6 py-2.5 rounded-full bg-[#0052FF] hover:bg-[#1A66FF] text-white text-xs font-bold transition-colors"
+                  disabled={!liveTila.compliant}
+                  className="min-h-[44px] px-6 py-2.5 rounded-full bg-[#0052FF] hover:bg-[#1A66FF] disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold transition-colors"
                 >
-                  Post Loan Request
+                  Sign TILA Note & Post Loan
                 </button>
               </div>
             </form>
@@ -400,22 +494,59 @@ export const CreditRwaView: React.FC<CreditRwaViewProps> = ({
                   {loan.status === 'OPEN' && loan.borrowerHandle !== state.handle ? (
                     <button
                       type="button"
+                      disabled={state.liquidBalanceCents < loan.principalCents}
                       onClick={() => {
                         onFundLoan(loan.loanId);
+                        const tila = computeTilaDisclosure({
+                          principalCents: loan.principalCents,
+                          aprBps: loan.aprBps,
+                          termDays: loan.termDays,
+                          stateCode: state.compliance.residenceState,
+                          isFriendLoan: loan.isFriendLoan,
+                        });
+                        const note = createSignedLegalAgreement({
+                          category: 'TILA_PROMISSORY_NOTE',
+                          title: `Funded P2P Promissory Note (${loan.loanId})`,
+                          signerName: state.compliance.legalFullName,
+                          signerHandle: state.handle,
+                          jurisdictionState: state.compliance.residenceState,
+                          summary: `Funded ${loan.borrowerHandle} for ${formatUsd(loan.principalCents)} at ${(loan.aprBps / 100).toFixed(2)}% APR · Total due ${formatUsd(tila.totalOfPaymentsCents)}.`,
+                          clauses: [
+                            `Lender: ${state.handle} | Borrower: ${loan.borrowerHandle} | Principal: ${formatUsd(loan.principalCents)}.`,
+                            `TILA Finance Charge: ${formatUsd(tila.financeChargeCents)} | Total of Payments: ${formatUsd(tila.totalOfPaymentsCents)} (${loan.termDays} days).`,
+                            'Prepayment allowed at any time with $0.00 penalty.',
+                          ],
+                        });
+                        onAddLegalAgreement(note);
                         setStatusBanner(
-                          `Funded ${loan.borrowerHandle} (${formatUsd(loan.principalCents)} at ${(loan.aprBps / 100).toFixed(2)}% APR). Verified receipt created.`,
+                          `Funded ${loan.borrowerHandle} (${formatUsd(loan.principalCents)}). Signed Promissory Note ${note.agreementId} stored in Legal Vault.`,
                         );
                       }}
-                      className="min-h-[42px] px-5 py-2 rounded-full bg-[#0052FF] hover:bg-[#1A66FF] text-white text-xs font-bold whitespace-nowrap transition-colors"
+                      className="min-h-[42px] px-5 py-2 rounded-full bg-[#0052FF] hover:bg-[#1A66FF] disabled:opacity-40 text-white text-xs font-bold whitespace-nowrap transition-colors"
                     >
-                      Fund & Earn
+                      Fund & Sign Note
                     </button>
+                  ) : loan.status === 'FUNDED' ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onRepayLoan(loan.loanId);
+                          setStatusBanner(
+                            `Loan ${loan.loanId} settled in full! Principal + earned interest credited and On-Time Payment XP incremented.`,
+                          );
+                        }}
+                        className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/35 text-xs font-semibold text-[#22C55E] hover:bg-[#22C55E]/25 whitespace-nowrap transition-colors"
+                      >
+                        Settle / Repay
+                      </button>
+                    </div>
                   ) : (
-                    <span className="text-xs font-mono text-[#8B95A7] whitespace-nowrap">
-                      {loan.status === 'FUNDED'
-                        ? `Funded by ${loan.lenderHandle}`
+                    <span className="text-xs font-mono text-[#22C55E] whitespace-nowrap">
+                      {loan.status === 'REPAID'
+                        ? 'Repaid · Paid in Full'
                         : loan.borrowerHandle === state.handle
-                          ? 'Your Request'
+                          ? 'Your Request (Open)'
                           : loan.status}
                     </span>
                   )}
@@ -450,15 +581,32 @@ export const CreditRwaView: React.FC<CreditRwaViewProps> = ({
                         {vault.label}
                       </span>
                     </div>
-                    <span className="text-xs font-mono font-semibold text-[#22C55E] shrink-0">
-                      {vault.status}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-xs font-mono font-semibold text-[#22C55E]">
+                        {vault.status}
+                      </span>
+                      {vault.encumberedCents === 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onRemoveRwaVault(vault.vaultId);
+                            setStatusBanner(`Unlinked unencumbered asset ${vault.vaultId}.`);
+                          }}
+                          className="text-[11px] text-[#8B95A7] hover:text-[#F43F5E] font-medium"
+                        >
+                          Unlink
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="text-xs text-[#8B95A7] font-mono">
                     {ASSET_CLASS_LABELS[vault.assetClass]} · {vault.custodianOracleRef}
                   </div>
                   <div className="text-xs text-[#3B82F6]">
-                    Dollar Value: Hidden Privately · Legally Recoverable Vault
+                    Dollar Value: Hidden Privately ·{' '}
+                    {vault.encumberedCents > 0
+                      ? 'Active Lien Attached (Protected)'
+                      : 'Unencumbered · Free to Unlink'}
                   </div>
                 </div>
               ))}
@@ -567,22 +715,61 @@ export const CreditRwaView: React.FC<CreditRwaViewProps> = ({
                       {formatUsd(esc.amountCents)}
                     </span>
                     {esc.status === 'FUNDED' ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onReleaseEscrow(esc.escrowId);
+                            setStatusBanner(
+                              `Escrow ${esc.escrowId} released cleanly to ${esc.counterpartyHandle}.`,
+                            );
+                          }}
+                          className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/30 text-xs font-semibold text-[#22C55E] hover:bg-[#22C55E]/25 transition-colors"
+                        >
+                          Release
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDisputeEscrow(esc.escrowId);
+                            setStatusBanner(
+                              `Escrow ${esc.escrowId} frozen for arbitration. Receipt ${esc.interactionReceiptId} ready.`,
+                            );
+                          }}
+                          className="min-h-[36px] px-3 py-1.5 rounded-full bg-[#F59E0B]/15 border border-[#F59E0B]/30 text-xs font-semibold text-[#F59E0B] hover:bg-[#F59E0B]/25 transition-colors"
+                        >
+                          Dispute
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onRefundEscrow(esc.escrowId);
+                            setStatusBanner(
+                              `Escrow ${esc.escrowId} cancelled and ${formatUsd(esc.amountCents)} refunded to your vault.`,
+                            );
+                          }}
+                          className="min-h-[36px] px-3 py-1.5 rounded-full bg-[#161B26] hover:bg-[#222938] text-xs font-semibold text-[#8B95A7] hover:text-white transition-colors"
+                        >
+                          Refund
+                        </button>
+                      </div>
+                    ) : esc.status === 'DISPUTED' ? (
                       <button
                         type="button"
                         onClick={() => {
-                          onReleaseEscrow(esc.escrowId);
+                          onRefundEscrow(esc.escrowId);
                           setStatusBanner(
-                            `Escrow ${esc.escrowId} released cleanly to ${esc.counterpartyHandle}.`,
+                            `Disputed escrow ${esc.escrowId} resolved with buyer refund (${formatUsd(esc.amountCents)}).`,
                           );
                         }}
-                        className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#22C55E]/15 border border-[#22C55E]/30 text-xs font-semibold text-[#22C55E] hover:bg-[#22C55E]/25 transition-colors"
+                        className="min-h-[36px] px-3.5 py-1.5 rounded-full bg-[#F59E0B]/15 border border-[#F59E0B]/30 text-xs font-semibold text-[#F59E0B]"
                       >
-                        Release Funds
+                        Disputed · Resolve Refund
                       </button>
                     ) : (
                       <span className="text-xs font-semibold text-[#22C55E] inline-flex items-center gap-1">
                         <ShieldCheck className="w-3.5 h-3.5" />
-                        Released
+                        {esc.status === 'REFUNDED' ? 'Refunded' : 'Released'}
                       </span>
                     )}
                   </div>
@@ -733,6 +920,47 @@ export const CreditRwaView: React.FC<CreditRwaViewProps> = ({
                     );
                   })}
                 </div>
+              </div>
+
+              <div className="pt-2 border-t border-[#1B202C] space-y-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const testAmountCents = 7_500;
+                    if (state.agenticWallet.revoked) {
+                      setAgentTestNotice('Blocked: Smart Auto-Pilot is paused by your kill-switch.');
+                      return;
+                    }
+                    if (testAmountCents > state.agenticWallet.maxSingleTxCents) {
+                      setAgentTestNotice('Blocked: Exceeds your per-transaction limit.');
+                      return;
+                    }
+                    if (
+                      state.agenticWallet.spentTodayCents + testAmountCents >
+                      state.agenticWallet.dailySpendCapCents
+                    ) {
+                      setAgentTestNotice('Blocked: Would exceed your $1,000 daily Auto-Pilot cap.');
+                      return;
+                    }
+                    onUpdateAgentWallet({
+                      spentTodayCents: state.agenticWallet.spentTodayCents + testAmountCents,
+                    });
+                    setAgentTestNotice(
+                      `Policy Passed: Executed $75.00 sandbox rebalance under quantum key ${state.agenticWallet.pqcKeyFingerprint}.`,
+                    );
+                  }}
+                  className="w-full min-h-[42px] px-4 py-2 rounded-full bg-[#161B26] hover:bg-[#222938] text-white text-xs font-semibold transition-colors"
+                >
+                  Test Policy Guardrail ($75 Rebalance)
+                </button>
+                {agentTestNotice && (
+                  <div
+                    role="status"
+                    className="p-3 rounded-xl bg-[#05070B] border border-[#222938] text-xs text-[#38BDF8]"
+                  >
+                    {agentTestNotice}
+                  </div>
+                )}
               </div>
             </div>
           </section>

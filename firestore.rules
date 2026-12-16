@@ -1,0 +1,602 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Primitives & Validation Helpers
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHandle(val) {
+      return val is string && val.size() >= 2 && val.size() <= 36 && val.matches('^@[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidLayoutDensity(val) {
+      return val is string && val.size() <= 16 && val in ['balanced', 'minimal', 'compact'];
+    }
+
+    function userExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'handle',
+          'displayName',
+          'xpScore',
+          'activeThemeId',
+          'layoutDensity',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'handle',
+          'displayName',
+          'email',
+          'xpScore',
+          'activeThemeId',
+          'layoutDensity',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == request.auth.uid
+        && data.uid == userId
+        && isValidId(data.uid)
+        && isValidHandle(data.handle)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && (!('email' in data) || (data.email is string && data.email.size() <= 160))
+        && data.xpScore is number
+        && data.xpScore >= 1
+        && data.xpScore <= 10000
+        && isValidId(data.activeThemeId)
+        && data.activeThemeId.size() <= 64
+        && isValidLayoutDensity(data.layoutDensity)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccountLedger(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'handle',
+          'liquidBalanceCents',
+          'activeDebtCents',
+          'yieldPoolAllocatedCents',
+          'fboPayDistributionLocked',
+          'rtpCapableBank',
+          'slashedBondsXp',
+          'xpScore',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'handle',
+          'liquidBalanceCents',
+          'activeDebtCents',
+          'yieldPoolAllocatedCents',
+          'fboPayDistributionLocked',
+          'rtpCapableBank',
+          'slashedBondsXp',
+          'xpScore',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isValidHandle(data.handle)
+        && data.liquidBalanceCents is number
+        && data.liquidBalanceCents >= 0
+        && data.liquidBalanceCents <= 100000000000
+        && data.activeDebtCents is number
+        && data.activeDebtCents >= 0
+        && data.activeDebtCents <= 100000000000
+        && data.yieldPoolAllocatedCents is number
+        && data.yieldPoolAllocatedCents >= 0
+        && data.yieldPoolAllocatedCents <= 100000000000
+        && data.fboPayDistributionLocked is bool
+        && data.rtpCapableBank is bool
+        && data.slashedBondsXp is number
+        && data.slashedBondsXp >= 0
+        && data.slashedBondsXp <= 10000
+        && data.xpScore is number
+        && data.xpScore >= 1
+        && data.xpScore <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDesignTheme(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'accentHex',
+          'secondaryHex',
+          'canvasHex',
+          'surfaceHex',
+          'layoutDensity',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'accentHex',
+          'secondaryHex',
+          'canvasHex',
+          'surfaceHex',
+          'layoutDensity',
+          'sourceFileName',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.name is string
+        && data.name.size() >= 2
+        && data.name.size() <= 80
+        && isHexColor(data.accentHex)
+        && isHexColor(data.secondaryHex)
+        && isHexColor(data.canvasHex)
+        && isHexColor(data.surfaceHex)
+        && isValidLayoutDensity(data.layoutDensity)
+        && (!('sourceFileName' in data) || (data.sourceFileName is string && data.sourceFileName.size() <= 160))
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 600))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBankFormLink(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'formId',
+          'title',
+          'workflowType',
+          'responderUri',
+          'responseCount',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'formId',
+          'title',
+          'workflowType',
+          'responderUri',
+          'responseCount',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.formId is string
+        && data.formId.size() >= 4
+        && data.formId.size() <= 128
+        && data.formId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.title is string
+        && data.title.size() >= 2
+        && data.title.size() <= 140
+        && data.workflowType is string
+        && data.workflowType.size() <= 32
+        && data.workflowType in ['XP_VOUCH', 'LOAN_INTAKE', 'ASSET_VERIFY', 'DISPUTE_EVIDENCE']
+        && data.responderUri is string
+        && data.responderUri.size() <= 400
+        && data.responseCount is number
+        && data.responseCount >= 0
+        && data.responseCount <= 1000000
+        && data.status is string
+        && data.status.size() <= 16
+        && data.status in ['ACTIVE', 'ARCHIVED']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDriveVaultItem(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'driveFileId',
+          'name',
+          'mimeType',
+          'category',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'driveFileId',
+          'name',
+          'mimeType',
+          'webViewLink',
+          'category',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.driveFileId is string
+        && data.driveFileId.size() >= 4
+        && data.driveFileId.size() <= 128
+        && data.driveFileId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 200
+        && data.mimeType is string
+        && data.mimeType.size() >= 3
+        && data.mimeType.size() <= 120
+        && (!('webViewLink' in data) || (data.webViewLink is string && data.webViewLink.size() <= 500))
+        && data.category is string
+        && data.category.size() <= 32
+        && data.category in ['DESIGN_MOODBOARD', 'CREDENTIAL_DOC', 'ASSET_PROOF', 'BANK_EXPORT']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSocialProfile(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'platform',
+          'username',
+          'connected',
+          'followers',
+          'authenticityPct',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'platform',
+          'username',
+          'connected',
+          'followers',
+          'authenticityPct',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.platform is string
+        && data.platform in ['X', 'LinkedIn', 'GitHub', 'YouTube', 'Instagram', 'TikTok']
+        && data.username is string
+        && data.username.size() >= 1
+        && data.username.size() <= 80
+        && data.connected is bool
+        && data.followers is number
+        && data.followers >= 0
+        && data.followers <= 500000000
+        && data.authenticityPct is number
+        && data.authenticityPct >= 0
+        && data.authenticityPct <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLegalAgreement(data, userId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'agreementId',
+          'category',
+          'title',
+          'jurisdictionState',
+          'documentHash',
+          'pqcSignaturePreview',
+          'summary',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'agreementId',
+          'category',
+          'title',
+          'jurisdictionState',
+          'documentHash',
+          'pqcSignaturePreview',
+          'summary',
+          'createdAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && data.agreementId is string
+        && data.agreementId.size() >= 4
+        && data.agreementId.size() <= 64
+        && data.agreementId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.category is string
+        && data.category in [
+          'ESIGN_CONSENT',
+          'TILA_PROMISSORY_NOTE',
+          'EWA_NON_RECOURSE',
+          'REG_E_REMITTANCE',
+          'ESCROW_CONTRACT',
+          'FCRA_DISPUTE'
+        ]
+        && data.title is string
+        && data.title.size() >= 2
+        && data.title.size() <= 160
+        && data.jurisdictionState is string
+        && data.jurisdictionState.size() == 2
+        && data.jurisdictionState.matches('^[A-Z]{2}$')
+        && data.documentHash is string
+        && data.documentHash.size() >= 10
+        && data.documentHash.size() <= 128
+        && data.pqcSignaturePreview is string
+        && data.pqcSignaturePreview.size() >= 10
+        && data.pqcSignaturePreview.size() <= 128
+        && data.summary is string
+        && data.summary.size() >= 4
+        && data.summary.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Match Blocks (Owner-Isolated + Master Gate Enforced)
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['activeThemeId', 'layoutDensity', 'updatedAt'])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['handle', 'displayName', 'xpScore', 'activeThemeId', 'layoutDensity', 'updatedAt'])
+        );
+
+      allow delete: if false;
+
+      match /accounts/{accountId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(accountId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(accountId)
+          && isValidAccountLedger(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userExists(userId);
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(accountId)
+          && isValidAccountLedger(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && userExists(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'handle',
+              'liquidBalanceCents',
+              'activeDebtCents',
+              'yieldPoolAllocatedCents',
+              'fboPayDistributionLocked',
+              'rtpCapableBank',
+              'slashedBondsXp',
+              'xpScore',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && isValidId(accountId);
+      }
+
+      match /designThemes/{themeId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(themeId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(themeId)
+          && isValidDesignTheme(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userExists(userId);
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(themeId)
+          && isValidDesignTheme(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && userExists(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'accentHex',
+              'secondaryHex',
+              'canvasHex',
+              'surfaceHex',
+              'layoutDensity',
+              'notes',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && isValidId(themeId);
+      }
+
+      match /bankForms/{formDocId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(formDocId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(formDocId)
+          && isValidBankFormLink(incoming(), userId)
+          && incoming().status == 'ACTIVE'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userExists(userId);
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(formDocId)
+          && isValidBankFormLink(incoming(), userId)
+          && existing().status != 'ARCHIVED'
+          && incoming().ownerId == existing().ownerId
+          && incoming().formId == existing().formId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && userExists(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['title', 'responseCount', 'updatedAt'])
+            ||
+            (incoming().status == 'ARCHIVED' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          );
+
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && isValidId(formDocId);
+      }
+
+      match /driveVaultItems/{itemId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(itemId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(itemId)
+          && isValidDriveVaultItem(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userExists(userId);
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(itemId)
+          && isValidDriveVaultItem(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().driveFileId == existing().driveFileId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && userExists(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && isValidId(itemId);
+      }
+
+      match /socialProfiles/{profileId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(profileId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(profileId)
+          && isValidSocialProfile(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userExists(userId);
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(profileId)
+          && isValidSocialProfile(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().platform == existing().platform
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && userExists(userId)
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['username', 'connected', 'followers', 'authenticityPct', 'updatedAt'])
+          );
+
+        allow delete: if isVerifiedUser() && isOwner(userId) && isValidId(userId) && isValidId(profileId);
+      }
+
+      match /legalAgreements/{agreementId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(agreementId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(agreementId)
+          && isValidLegalAgreement(incoming(), userId)
+          && incoming().agreementId == agreementId
+          && incoming().createdAt == request.time
+          && userExists(userId);
+
+        // Signed legal records are strictly append-only (E-SIGN evidentiary integrity)
+        allow update: if false;
+        allow delete: if false;
+      }
+    }
+  }
+}

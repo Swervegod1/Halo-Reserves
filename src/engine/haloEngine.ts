@@ -4,17 +4,168 @@ import type {
   InstantAdvanceRecord,
   PeerEvent,
   RwaVaultItem,
+  SocialPlatformAccount,
   VerifiedCredential,
   XpBreakdown,
   XpTelemetry,
   ZkSolvencyProof,
-} from '../types/halo';
-import { computeCommitmentDigest } from './pqcVault';
+} from '../types/halo.ts';
+import { computeCommitmentDigest } from './pqcVault.ts';
 
 export const CREDENTIAL_DECAY_LAMBDA = 0.05;
 export const MVP_MAX_ADVANCE_CENTS = 150_000; // $1,500 hard cap
 export const MVP_MIN_ADVANCE_CENTS = 2_000; // $20 minimum
 export const ARBITRATION_STAKE_XP = 50;
+
+export interface SocialPlatformMetrics {
+  connectedCount: number;
+  totalFollowers: number;
+  weightedAuthenticity: number; // 0 - 1
+  platformDiversityBonus: number; // 0 - 0.18
+  avgEngagementPct: number;
+  socialReachPts: number; // 0 - 1000
+}
+
+export function computeSocialPlatformMetrics(
+  socialAccounts: SocialPlatformAccount[],
+  baseGraphCentrality = 0.84,
+): SocialPlatformMetrics {
+  const connected = socialAccounts.filter((a) => a.connected);
+  if (connected.length === 0) {
+    return {
+      connectedCount: 0,
+      totalFollowers: 0,
+      weightedAuthenticity: 0,
+      platformDiversityBonus: 0,
+      avgEngagementPct: 0,
+      socialReachPts: 0,
+    };
+  }
+
+  const totalFollowers = connected.reduce((sum, a) => sum + Math.max(0, a.followers), 0);
+  const weightSum = connected.reduce((sum, a) => sum + Math.max(50, a.followers), 0);
+  const weightedAuthenticityPct =
+    connected.reduce(
+      (sum, a) => sum + Math.max(50, a.followers) * Math.min(100, Math.max(0, a.humanAuthenticityPct)),
+      0,
+    ) / Math.max(1, weightSum);
+  const weightedAuthenticity = Math.round((weightedAuthenticityPct / 100) * 1000) / 1000;
+  const avgEngagementPct =
+    Math.round(
+      (connected.reduce((sum, a) => sum + Math.max(0, a.engagementRatePct), 0) / connected.length) *
+        10,
+    ) / 10;
+
+  // Connecting more distinct verified platforms raises cross-network Sybil resistance
+  const platformDiversityBonus = Math.min(0.18, connected.length * 0.03);
+  const verifiedBoost = connected.filter((a) => a.verifiedBadge).length * 0.025;
+  const effectiveCentrality = Math.min(
+    1.0,
+    baseGraphCentrality * 0.72 + platformDiversityBonus + verifiedBoost,
+  );
+  const reachTerm = Math.tanh(Math.log10(Math.max(0, totalFollowers) + 1) / 5.0);
+  const sSoc = (0.6 * effectiveCentrality + 0.4 * reachTerm) * weightedAuthenticity;
+
+  return {
+    connectedCount: connected.length,
+    totalFollowers,
+    weightedAuthenticity,
+    platformDiversityBonus,
+    avgEngagementPct,
+    socialReachPts: Math.min(1000, Math.max(0, Math.round(1000 * sSoc))),
+  };
+}
+
+export function simulateSocialScoreProjection(params: {
+  currentBreakdown: XpBreakdown;
+  socialAccounts: SocialPlatformAccount[];
+  baseGraphCentrality: number;
+  extraPlatforms: number;
+  extraFollowers: number;
+  extraIndependentVouches: number;
+  extraCloseCircleVouches: number;
+  clearActiveStrikes: number;
+}): {
+  projectedSocialReachPts: number;
+  projectedPeerModifier: number;
+  projectedFinalXp: number;
+  deltaXp: number;
+  projectedTier: XpBreakdown['tierName'];
+} {
+  const currentSocial = computeSocialPlatformMetrics(
+    params.socialAccounts,
+    params.baseGraphCentrality,
+  );
+  const syntheticAccounts: SocialPlatformAccount[] = [
+    ...params.socialAccounts,
+    ...Array.from({ length: Math.max(0, params.extraPlatforms) }, (_, idx) => ({
+      id: `sim-${idx}`,
+      platform: 'LinkedIn' as const,
+      username: `@sim_${idx}`,
+      connected: true,
+      followers: Math.round(Math.max(250, params.extraFollowers / Math.max(1, params.extraPlatforms))),
+      engagementRatePct: 4.5,
+      humanAuthenticityPct: 97,
+      accountAgeYears: 4,
+      verifiedBadge: true,
+      lastAuditedIso: new Date().toISOString(),
+    })),
+  ];
+
+  // If extraFollowers > 0 and extraPlatforms === 0, add followers to first connected account
+  if (params.extraPlatforms === 0 && params.extraFollowers > 0 && syntheticAccounts.length > 0) {
+    const firstConnectedIdx = syntheticAccounts.findIndex((a) => a.connected);
+    if (firstConnectedIdx >= 0) {
+      syntheticAccounts[firstConnectedIdx] = {
+        ...syntheticAccounts[firstConnectedIdx],
+        followers: syntheticAccounts[firstConnectedIdx].followers + params.extraFollowers,
+      };
+    }
+  }
+
+  const nextSocial = computeSocialPlatformMetrics(syntheticAccounts, params.baseGraphCentrality);
+  const socialDelta = nextSocial.socialReachPts - currentSocial.socialReachPts;
+
+  // Independent vouches contribute ~36 XP each; close circle ~10 XP each; clearing a strike ~44 XP
+  const peerBoostDelta =
+    Math.max(0, params.extraIndependentVouches) * 36 +
+    Math.max(0, params.extraCloseCircleVouches) * 10 +
+    Math.max(0, params.clearActiveStrikes) * 44;
+
+  const projectedPeerModifier = Math.min(
+    500,
+    Math.max(-500, params.currentBreakdown.peerModifier + peerBoostDelta),
+  );
+  const actualPeerDelta = projectedPeerModifier - params.currentBreakdown.peerModifier;
+  const projectedFinalXp = Math.max(
+    1,
+    Math.min(10_000, params.currentBreakdown.finalXp + socialDelta + actualPeerDelta),
+  );
+
+  return {
+    projectedSocialReachPts: nextSocial.socialReachPts,
+    projectedPeerModifier,
+    projectedFinalXp,
+    deltaXp: projectedFinalXp - params.currentBreakdown.finalXp,
+    projectedTier: classifyXpTier(projectedFinalXp),
+  };
+}
+
+export function computeCosineSimilarity(a: number[], b: number[]): number {
+  const len = Math.min(a.length, b.length);
+  if (len === 0) return 0;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < len; i += 1) {
+    dot += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB);
+  if (denom === 0) return 0;
+  return Math.round((dot / denom) * 10000) / 10000;
+}
 
 export function computeCredentialScore(
   credentials: VerifiedCredential[],
@@ -130,6 +281,7 @@ export function classifyXpTier(xp: number): XpBreakdown['tierName'] {
 export function computeXpBreakdown(params: {
   credentials: VerifiedCredential[];
   telemetry: XpTelemetry;
+  socialAccounts?: SocialPlatformAccount[];
   rwaVaults: RwaVaultItem[];
   activeDebtCents: number;
   peerEvents: PeerEvent[];
@@ -167,11 +319,19 @@ export function computeXpBreakdown(params: {
   const rwaCollateralPts = Math.min(1500, Math.max(0, Math.round(1500 * sRwa)));
 
   // Pillar 5: Social Graph & Bot-Filtered Authenticity (max 1,000)
-  const reachTerm = Math.tanh(Math.log10(Math.max(0, params.telemetry.activeFollowers) + 1) / 5.0);
-  const sSoc =
-    (0.6 * Math.min(1, Math.max(0, params.telemetry.graphCentrality)) + 0.4 * reachTerm) *
-    Math.min(1, Math.max(0, params.telemetry.humanAuthenticity));
-  const socialReachPts = Math.min(1000, Math.max(0, Math.round(1000 * sSoc)));
+  let socialReachPts: number;
+  if (params.socialAccounts && params.socialAccounts.length > 0) {
+    socialReachPts = computeSocialPlatformMetrics(
+      params.socialAccounts,
+      params.telemetry.graphCentrality,
+    ).socialReachPts;
+  } else {
+    const reachTerm = Math.tanh(Math.log10(Math.max(0, params.telemetry.activeFollowers) + 1) / 5.0);
+    const sSoc =
+      (0.6 * Math.min(1, Math.max(0, params.telemetry.graphCentrality)) + 0.4 * reachTerm) *
+      Math.min(1, Math.max(0, params.telemetry.humanAuthenticity));
+    socialReachPts = Math.min(1000, Math.max(0, Math.round(1000 * sSoc)));
+  }
 
   const coreTotal =
     credentialPts +
